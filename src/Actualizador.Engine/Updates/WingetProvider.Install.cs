@@ -299,6 +299,37 @@ namespace Actualizador.Updates
                         if (ctx.CancelRequested) break;
                         r = RunUpgrade(args, last, guard);
                     }
+                    // 2.0.48 (diagnóstico del 28/11/2026, 19:52): después del SDK de .NET (que termina de instalar en segundo plano),
+                    // GameInput y los dos Visual C++ fallaron con «hay otra instalación en curso» (1618) y en la búsqueda siguiente se
+                    // instalaron sin problema. Se espera a que Windows Installer quede libre (hasta 10 minutos) y se repite una vez.
+                    if (Usable(r, ctx) && IsInstallInProgress(unchecked((uint)r.ExitCode), r.Out + " " + r.Err))
+                    {
+                        ctx.Report(c.Name + ": hay otra instalación de Windows Installer en curso; se espera a que termine y se reintenta…");
+                        InstallerSupport.Progress(c, changed, "Esperando que termine otra instalación en curso…");
+                        bool free = MsiBusy.WaitUntilFree(ctx, MsiBusy.MaxWaitMs);
+                        Log.Info(c.Name + ": " + (free ? "Windows Installer quedó libre" : "Windows Installer sigue ocupado después de " + MsiBusy.MaxWaitMs / 60000 + " minutos") + "; se reintenta");
+                        if (!ctx.CancelRequested)
+                        {
+                            attempts++;
+                            r = RunUpgrade(args, last, guard);
+                            code = unchecked((uint)r.ExitCode);
+                        }
+                    }
+
+                    // 2.0.48: el MSI pide «ALLUSERS=1» porque la copia instalada es para todos los usuarios (GridCraft, PdfCraft, WordCraft):
+                    // se repite pidiéndoselo (winget lo agrega a los argumentos del instalador). Sólo si lo instalado es para el equipo.
+                    if (Usable(r, ctx) && !store && unchecked((uint)r.ExitCode) == 0x8A150049 && (prog == null || !"Usuario".Equals(prog.Scope, StringComparison.OrdinalIgnoreCase)) &&
+                        args.IndexOf("--custom", StringComparison.Ordinal) < 0 && MsiLogAnalyzer.AsksForAllUsers(r.Out + "\n" + r.Err))
+                    {
+                        ctx.Report(c.Name + ": está instalado para todos los usuarios y su instalador pide ALLUSERS=1; se actualiza para todos…");
+                        InstallerSupport.Progress(c, changed, "Actualizando para todos los usuarios (ALLUSERS=1)…");
+                        Log.Info(c.Name + ": el registro del instalador pide ALLUSERS=1 (instalado para todos los usuarios); se repite con --custom ALLUSERS=1");
+                        args = args + " --custom " + ProcessRunner.QuoteArg("ALLUSERS=1");
+                        attempts++;
+                        r = RunUpgrade(args, last, guard);
+                        code = unchecked((uint)r.ExitCode);
+                    }
+
                     string lastLine;
                     lock (last) lastLine = last.ToString();
                     // El instalador falló: la causa real está en el registro de Windows Installer que dejó winget.
@@ -334,16 +365,19 @@ namespace Actualizador.Updates
             try { d = attempt(); }
             catch (OperationCanceledByUserException) { d = new DirectAttempt(); d.NotApplicable = "cancelada"; }
             if (d.Handled || !d.NeedsWindow || Interactive || ctx.CancelRequested) return d;
+            string what = d.WindowFor ?? "instalador";
+            bool un = what == "desinstalador";
             if (Unattended || !(UpdateManager.PolicyForTests ?? Policy.Current).AllowInteractiveInstallers)
             {
-                d.NotApplicable = "su instalador no tiene modo silencioso y " +
+                d.NotApplicable = "su " + what + " no tiene modo silencioso y " +
                                   (Unattended ? "sin nadie frente a la pantalla no se abre su ventana: actualizalo desde la ventana de Actualizador (se completa con unos clics)"
                                               : "la política de la empresa no permite instaladores con ventana");
                 return d;
             }
-            Log.Info(c.Name + ": su instalador no tiene modo silencioso: se usa su ventana");
-            ctx.Report(c.Name + ": su instalador no tiene modo silencioso; se abre su ventana para completarlo…");
-            c.Result = "Su instalador no tiene modo silencioso: completá la instalación en su ventana";
+            Log.Info(c.Name + ": su " + what + " no tiene modo silencioso: se usa su ventana");
+            ctx.Report(c.Name + ": su " + what + " no tiene modo silencioso; se abre su ventana para completarlo…");
+            c.Result = un ? "Su desinstalador no tiene modo silencioso: confirmá la desinstalación en su ventana; después se instala la versión nueva sola"
+                          : "Su instalador no tiene modo silencioso: completá la instalación en su ventana";
             changed(c);
             Interactive = true;
             windowForInstallerOnly = true;
@@ -353,7 +387,7 @@ namespace Actualizador.Updates
             if (!d.Handled) Interactive = false;
             if (d.Handled && (c.Status == UpdateStatus.Instalada || c.Status == UpdateStatus.RequiereReinicio) && !string.IsNullOrEmpty(c.Result) &&
                 c.Result.IndexOf("ventana", StringComparison.OrdinalIgnoreCase) < 0)
-                c.Result = c.Result.TrimEnd('.') + " (con la ventana de su instalador: no tiene modo silencioso)";
+                c.Result = c.Result.TrimEnd('.') + " (con la ventana de su " + what + ": no tiene modo silencioso)";
             return d;
         }
 
@@ -397,6 +431,14 @@ namespace Actualizador.Updates
         }
 
         /// <summary>winget arrancó, terminó solo (sin plazo vencido ni guardia) y no se canceló.</summary>
+        /// <summary>2.0.48: «hay otra instalación en curso» (winget 0x8A150102, o el instalador devolvió 1618).</summary>
+        public static bool IsInstallInProgress(uint code, string output)
+        {
+            if (code == 0x8A150102) return true;
+            if (code != 0x8A150049 && code != InstallerFailed) return false;
+            return InstallerExitCode(output) == "1618";
+        }
+
         static bool Usable(ProcResult r, UpdateContext ctx)
         {
             return r != null && r.Started && !r.TimedOut && !r.Aborted && !ctx.CancelRequested;

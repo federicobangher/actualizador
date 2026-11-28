@@ -262,6 +262,18 @@ namespace Actualizador.Updates
             return list;
         }
 
+        /// <summary>
+        /// 2.0.48: ¿winget lista el paquete y TODAS sus versiones son la ofrecida o más nuevas? (más estricto que <see cref="MachineReached"/>:
+        /// que no figure no alcanza para dar por buena una falla).
+        /// </summary>
+        public static bool AllAtLeast(List<string> versionsNow, string offered)
+        {
+            if (versionsNow == null || versionsNow.Count == 0 || VersionUtil.Parse(offered) == null) return false;
+            foreach (string v in versionsNow)
+                if (VersionUtil.Parse(v) == null || VersionUtil.IsNewer(offered, v)) return false;
+            return true;
+        }
+
         /// <summary>¿Ya no queda aprovisionada una versión anterior a la ofrecida?</summary>
         public static bool MachineReached(List<string> versionsNow, string offered)
         {
@@ -353,6 +365,22 @@ namespace Actualizador.Updates
             if (!p.Started || p.TimedOut || !WingetSetup.ScriptSucceeded(p.Out, out error))
             {
                 error = !p.Started || p.TimedOut ? p.Describe() : ProvisionError(p.Out);
+                // 2.0.48 (diagnóstico del 28/11/2026): Outlook y Teams respondieron «Acceso denegado» y en la búsqueda siguiente ya no
+                // figuraban como pendientes: Windows los había aprovisionado y el error era de un paso posterior (la cuenta que los tenía
+                // abiertos). Antes de dar la falla se pregunta qué versión quedó.
+                if (p.Started && !p.TimedOut)
+                {
+                    var after = w.SystemContext ? SystemVersionsNow(ctx, w.Id) : MachineVersionsNow(w.Id);
+                    if (AllAtLeast(after, c.AvailableVersion))
+                    {
+                        Log.Info(c.Name + ": Windows respondió «" + Fmt.Truncate(error, 120) + "», pero ya quedó la " + c.AvailableVersion);
+                        c.Status = UpdateStatus.Instalada;
+                        c.InstalledVersion = c.AvailableVersion;
+                        c.Result = "Actualizada para todos los usuarios (paquete oficial aprovisionado, SHA-256 verificado). Windows avisó «" +
+                                   Fmt.Truncate(error, 120) + "» en un paso posterior (suele ser una cuenta que lo tiene abierto: se completa al cerrarlo o al volver a iniciar sesión)";
+                        return;
+                    }
+                }
                 InstallerSupport.Fail(c, "No se pudo actualizar para todos los usuarios: " + wingetWhy + "; al aprovisionarlo directamente, Windows respondió: " + Fmt.Truncate(error, 300));
                 MachineMemory.Put(MachineMemory.MachineFailureKey(w.Id, c.AvailableVersion, w.SystemContext), wingetWhy + "; Windows respondió: " + Fmt.Truncate(error, 200));
                 return;

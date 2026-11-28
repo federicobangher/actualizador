@@ -22,6 +22,8 @@ namespace Actualizador.Updates
         /// con un .exe adentro y ningún interruptor). Con la ventana de su instalador sí se puede: quien llama decide si se abre.
         /// </summary>
         public bool NeedsWindow;
+        /// <summary>2.0.48: qué no tiene modo silencioso: «instalador» (el nuevo) o «desinstalador» (el de la versión instalada).</summary>
+        public string WindowFor = "instalador";
     }
 
     /// <summary>
@@ -416,6 +418,17 @@ namespace Actualizador.Updates
                                                  Action<UpdateCandidate> changed, Func<ProcResult> wingetInstall, bool quietUninstall,
                                                  Func<string, string, ProcResult> wingetDownload)
         {
+            return TryReinstall(ctx, c, w, interactive, changed, wingetInstall, quietUninstall, wingetDownload, false);
+        }
+
+        /// <param name="windowOnlyUninstall">
+        /// 2.0.48 (Logi Options+): la ventana es sólo para el desinstalador de la versión instalada (no registra cómo hacerlo en
+        /// silencio); el instalador nuevo sigue en silencio si puede.
+        /// </param>
+        public static DirectAttempt TryReinstall(UpdateContext ctx, UpdateCandidate c, WingetRow w, bool interactive,
+                                                 Action<UpdateCandidate> changed, Func<ProcResult> wingetInstall, bool quietUninstall,
+                                                 Func<string, string, ProcResult> wingetDownload, bool windowOnlyUninstall)
+        {
             var a = new DirectAttempt();
             if (!string.Equals(w.Source, "winget", StringComparison.OrdinalIgnoreCase))
             {
@@ -429,10 +442,18 @@ namespace Actualizador.Updates
             if (ctx.IsAdmin && !machine) { a.NotApplicable = "está instalado para un usuario: desinstalalo desde su sesión y volvé a instalarlo"; return a; }
             if (!ctx.IsAdmin && machine) { a.NotApplicable = "para desinstalar la versión anterior hay que ejecutar Actualizador como administrador"; return a; }
             string why;
-            bool uninstallWindow = interactive && !quietUninstall;
+            bool uninstallWindow = interactive && (!quietUninstall || windowOnlyUninstall);
+            bool installWindow = interactive && !windowOnlyUninstall;
             var un = ProgramRules.PlanUninstall(prog, uninstallWindow, out why);
             if (un == null && quietUninstall && interactive) { uninstallWindow = true; un = ProgramRules.PlanUninstall(prog, true, out why); }
-            if (un == null) { a.NotApplicable = why; return a; }
+            if (un == null)
+            {
+                a.NotApplicable = why;
+                // 2.0.48 (Logi Options+): el desinstalador no tiene forma silenciosa pero con su ventana sí se puede.
+                string whyWindow;
+                if (!interactive && ProgramRules.PlanUninstall(prog, true, out whyWindow) != null) { a.NeedsWindow = true; a.WindowFor = "desinstalador"; }
+                return a;
+            }
             string uninstallExe = un.UsesMsiexec ? Path.Combine(SafePaths.System32, "msiexec.exe") : un.Exe;
             if (!un.UsesMsiexec)
             {
@@ -473,7 +494,8 @@ namespace Actualizador.Updates
                 return a;
             }
             bool msiexec;
-            if (WingetRules.BuildArguments(inst, "x", interactive, null, out msiexec, out why) == null)
+            if (!installWindow && windowOnlyUninstall && WingetRules.HasNoSilentMode(inst)) installWindow = true;
+            if (WingetRules.BuildArguments(inst, "x", installWindow, null, out msiexec, out why) == null)
             {
                 a.NotApplicable = why;
                 a.NeedsWindow = !interactive && WingetRules.HasNoSilentMode(inst);
@@ -578,7 +600,7 @@ namespace Actualizador.Updates
                     uninstalled = true;
 
                     // 3. Instalar la nueva. Para ZIP, se ejecuta el instalador anidado que declara el manifiesto.
-                    string args = WingetRules.BuildArguments(inst, installFile, interactive, MsiLog(w.Id, inst), out msiexec, out why);
+                    string args = WingetRules.BuildArguments(inst, installFile, installWindow, MsiLog(w.Id, inst), out msiexec, out why);
                     if (args == null) { InstallerSupport.Fail(c, "No se pudo preparar el instalador nuevo (" + why + "); no se instaló la nueva"); return a; }
                     string exe = msiexec ? Path.Combine(SafePaths.System32, "msiexec.exe") : installFile;
                     ctx.Report("Instalando " + c.Name + " " + m.Version + " (" + newText + ", SHA-256 del catálogo verificado)…");

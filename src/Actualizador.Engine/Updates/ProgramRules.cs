@@ -257,9 +257,30 @@ namespace Actualizador.Updates
                 return null;
             }
             if (interactive) return Plan(exe, args, "desinstalador del programa (con sus ventanas)");
+            string known = KnownSilentUninstall(exe, args);
+            if (known != null) return Plan(exe, known, "desinstalación silenciosa documentada por el fabricante");
             if (tech == InstallTech.Inno) return Plan(exe, InnoSilent(args), "Inno Setup");
             if (tech == InstallTech.Nsis) return Plan(exe, HasSwitch(args, "/S") ? args : (args + " /S").Trim(), "NSIS");
             why = "el programa no registra cómo desinstalarse en silencio (marcá «Mostrar la ventana de cada instalador» para hacerlo con su ventana)";
+            return null;
+        }
+
+        /// <summary>
+        /// 2.0.48: desinstaladores que no registran su forma silenciosa pero el fabricante la documenta. Logi Options+ (diagnóstico del
+        /// 28/11/2026: 2.9 → 3.0 cambió de tipo de instalador y la reinstalación se cortaba): «logioptionsplus_installer.exe /quiet
+        /// /uninstall» (Logitech, guía de instalación masiva). null si no es uno conocido.
+        /// </summary>
+        public static string KnownSilentUninstall(string exe, string args)
+        {
+            string full = (exe ?? "").Trim().Trim('"');
+            string name = full.Substring(full.LastIndexOfAny(new[] { '\\', '/' }) + 1);
+            if (name.Equals("logioptionsplus_installer.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                string a = (args ?? "").Trim();
+                if (!HasSwitch(a, "/uninstall")) a = (a + " /uninstall").Trim();
+                if (!HasSwitch(a, "/quiet")) a = (a + " /quiet").Trim();
+                return a;
+            }
             return null;
         }
 

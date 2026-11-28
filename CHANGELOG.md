@@ -1,5 +1,26 @@
 # Cambios
 
+## 2.0.48
+
+Diagnósticos del usuario (28/11/2026, 20:16 y 20:23, equipo Pc1).
+
+- **GridCraft, PdfCraft y WordCraft** (Learning Machines): «Falló la instalación con Windows Installer (MSI), 1603 … This app is already
+  installed for everyone … pass ALLUSERS=1 to msiexec». Su MSI se instala por defecto para el usuario y la copia instalada es para todos.
+  Ahora, si el registro del instalador pide ALLUSERS=1 y lo instalado es para el equipo, se repite con `--custom "ALLUSERS=1"`.
+- **Logi Options+** 2.9 → 3.0 (otro tipo de instalador): la reinstalación se cortaba porque el programa no registra cómo desinstalarse en
+  silencio. Se usa la forma que documenta Logitech (`logioptionsplus_installer.exe /quiet /uninstall`); y para cualquier programa cuyo
+  desinstalador no tenga forma silenciosa, con alguien frente a la pantalla se abre la ventana del desinstalador (sólo la de él: el
+  instalador nuevo sigue en silencio), como ya se hacía con el instalador desde la 2.0.44.
+- **«Hay otra instalación en curso» (1618):** Microsoft GameInput y los dos Visual C++ fallaron así justo después del SDK de .NET (que
+  sigue instalando unos segundos después de terminar), y en la búsqueda siguiente se instalaron sin problema. Ahora se espera a que
+  Windows Installer quede libre (hasta 10 minutos) y se repite una vez.
+- **Outlook y Teams para todos los usuarios:** al aprovisionarlos Windows respondió «Acceso denegado», pero en la búsqueda siguiente ya no
+  figuraban como pendientes. Antes de dar la falla se pregunta a winget qué versión quedó; si ya está la nueva, se da por actualizada y se
+  explica el aviso de Windows.
+- Visto sin cambios: OneDrive y WindowsAppRuntime.2 «sin actualización aplicable» se actualizaron solos (OneDrive) y por la Store en esa
+  misma tanda; en la búsqueda siguiente ya figuraban al día.
+- Pruebas nuevas (Pruebas2048.cs).
+
 ## 2.0.47
 
 Pedido del usuario (28/11/2026): control y corrección de errores, y que «Acerca de» diga quién hizo el programa. Relevamiento sobre los

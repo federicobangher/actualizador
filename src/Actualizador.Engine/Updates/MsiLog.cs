@@ -273,6 +273,32 @@ namespace Actualizador.Updates
             }
         }
 
+        /// <summary>Sólo para las pruebas: el texto del registro (ruta → texto) en vez de leer el archivo.</summary>
+        internal static Func<string, string> LogForTests;
+
+        /// <summary>
+        /// 2.0.48 (diagnóstico del usuario, 28/11/2026): GridCraft, PdfCraft y WordCraft (ArtCraft) — «This app is already installed for
+        /// everyone. Choose Everyone to update it, or pass ALLUSERS=1 to msiexec». El MSI se instala por defecto para el usuario y la copia
+        /// instalada es para todos: hay que pedírselo con ALLUSERS=1. ¿El registro del instalador que dejó winget dice eso?
+        /// </summary>
+        public static bool AsksForAllUsers(string wingetOutput)
+        {
+            string path = LogPathFromWinget(wingetOutput);
+            if (path == null) return false;
+            string text = LogForTests != null ? LogForTests(path) : ReadTail(path, 4 * 1024 * 1024);
+            if (string.IsNullOrEmpty(text)) return false;
+            return AsksForAllUsers(Analyze(text));
+        }
+
+        public static bool AsksForAllUsers(MsiDiagnosis d)
+        {
+            if (d == null || string.IsNullOrEmpty(d.Message)) return false;
+            string m = d.Message;
+            return m.IndexOf("ALLUSERS=1", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   (m.IndexOf("installed for everyone", StringComparison.OrdinalIgnoreCase) >= 0 && m.IndexOf("Everyone", StringComparison.Ordinal) >= 0) ||
+                   m.IndexOf("instalada para todos los usuarios", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         /// <summary>Lee y explica el registro que winget menciona en su salida. "" si no hay nada útil.</summary>
         public static string ExplainFromWingetOutput(string output)
         {
@@ -284,7 +310,7 @@ namespace Actualizador.Updates
         /// <summary>Lee y explica un registro detallado de msiexec (/l*v). "" si no hay nada útil.</summary>
         public static string ExplainFile(string path)
         {
-            string text = ReadTail(path, 4 * 1024 * 1024);
+            string text = LogForTests != null ? LogForTests(path) : ReadTail(path, 4 * 1024 * 1024);
             if (text == null) return "";
             var d = Analyze(text);
             string e = Explain(d);

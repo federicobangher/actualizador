@@ -7,7 +7,7 @@ namespace Actualizador.Core
     public static class AppInfo
     {
         public const string Name = "Actualizador";
-        public const string Version = "2.0.47";
+        public const string Version = "2.0.48";
         const string BaseTitle = "Actualizador — programas, controladores y Windows";
 
         /// <summary>2.0.47 (pedido del usuario): quién lo hizo, en «Acerca de», en los datos del ejecutable y en «Aplicaciones instaladas».</summary>

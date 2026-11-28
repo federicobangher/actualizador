@@ -1,7 +1,7 @@
 <Project>
   <!-- Opciones comunes de todos los proyectos de Actualizador. -->
   <PropertyGroup>
-    <Version>2.0.47</Version>
+    <Version>2.0.48</Version>
     <Company>Federico Bangher</Company>
     <Authors>Federico Bangher</Authors>
     <Product>Actualizador</Product>

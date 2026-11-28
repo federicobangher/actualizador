@@ -400,6 +400,12 @@ namespace Actualizador.Tests
             Run("un servidor que no responde se consulta una sola vez y con menos espera (go.acdsystems.com)", TestServidoresSinRespuesta2047);
             Run("los tiempos de la búsqueda no repiten «páginas oficiales»", TestTiemposSinRepetir2047);
             Run("versión 2.0.47", TestVersion2047);
+            // --- 2.0.48 (Pruebas2048.cs)
+            Run("MSI instalado para todos: se repite con ALLUSERS=1 (GridCraft, PdfCraft, WordCraft)", TestTodosLosUsuarios2048);
+            Run("«hay otra instalación en curso» (1618): se espera y se repite (GameInput, Visual C++)", TestOtraInstalacionEnCurso2048);
+            Run("Logi Options+: desinstalación silenciosa documentada; si no hay, con la ventana del desinstalador", TestLogiOptions2048);
+            Run("aprovisionado aunque Windows avise un error: se pregunta qué versión quedó (Outlook, Teams)", TestAprovisionadoAunqueAviseError2048);
+            Run("versión 2.0.48", TestVersion2048);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

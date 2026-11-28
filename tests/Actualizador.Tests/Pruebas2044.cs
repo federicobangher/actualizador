@@ -124,7 +124,7 @@ namespace Actualizador.Tests
             string raiz = Raiz();
             if (raiz == null) { Check(false, "no se encontró la raíz del repositorio"); return; }
             string src = Leer(raiz, "src/Actualizador.Engine/Updates/WingetDirect.cs");
-            Check(src.Contains("bool uninstallWindow = interactive && !quietUninstall;"), "la ventana del desinstalador sólo si se pidió para todo");
+            Check(src.Contains("bool uninstallWindow = interactive && (!quietUninstall || windowOnlyUninstall);"), "la ventana del desinstalador sólo si se pidió para todo (o sólo para él, 2.0.48)");
             Check(src.Contains("if (running != null && !uninstallWindow)"), "con el programa abierto y desinstalación silenciosa no se toca nada");
         }
 
