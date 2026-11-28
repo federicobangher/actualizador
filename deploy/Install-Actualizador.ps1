@@ -49,7 +49,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
 
 $Nombre = 'Actualizador'
-$Editor = 'Fede'
+$Editor = 'Federico Bangher'
 $ClaveDesinstalar = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Actualizador'
 $OtrasClaves = @('HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Actualizador',
                  'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Actualizador')

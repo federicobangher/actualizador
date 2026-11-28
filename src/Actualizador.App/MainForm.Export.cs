@@ -209,7 +209,7 @@ namespace Actualizador.App
             var os = lastCtx != null ? lastCtx.Os : OsInfo.Detect();
             var policy = Policy.Current;
             MessageBox.Show(this,
-                AppInfo.Title + "\nVersión " + AppInfo.Version + "\n\n" +
+                AppInfo.Title + "\nVersión " + AppInfo.Version + "\n" + AppInfo.Credit + "\n\n" +
                 "Actualiza programas (winget y páginas oficiales de cada fabricante), controladores, Windows (Windows Update) " +
                 "y apps de Microsoft Store, desde un solo lugar.\n\n" +
                 "Sistema: " + os.FriendlyName + "\n" +

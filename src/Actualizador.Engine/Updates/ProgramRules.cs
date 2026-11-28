@@ -31,7 +31,9 @@ namespace Actualizador.Updates
         // ------------------------------------------------------------------ Actualizador mismo
 
         /// <summary>Nombre y editor con que Instalar.cmd registra Actualizador en «Aplicaciones instaladas».</summary>
-        public const string SelfDisplayName = "Actualizador", SelfPublisher = "Fede";
+        public const string SelfDisplayName = "Actualizador", SelfPublisher = AppInfo.Author;
+        /// <summary>El editor con que lo registraban las versiones hasta la 2.0.46 (equipos que todavía no se actualizaron).</summary>
+        public const string LegacySelfPublisher = "Fede";
 
         /// <summary>
         /// ¿Es la entrada que deja Instalar.cmd? Por nombre y editor del registro, o por el
@@ -40,7 +42,8 @@ namespace Actualizador.Updates
         public static bool IsSelf(string name, string publisher, string wingetId)
         {
             if (!string.Equals((name ?? "").Trim(), SelfDisplayName, StringComparison.OrdinalIgnoreCase)) return false;
-            if (string.Equals((publisher ?? "").Trim(), SelfPublisher, StringComparison.OrdinalIgnoreCase)) return true;
+            if (string.Equals((publisher ?? "").Trim(), SelfPublisher, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals((publisher ?? "").Trim(), LegacySelfPublisher, StringComparison.OrdinalIgnoreCase)) return true;
             string id = (wingetId ?? "").Trim();
             return id.StartsWith("ARP\\", StringComparison.OrdinalIgnoreCase) && id.EndsWith("\\" + SelfDisplayName, StringComparison.OrdinalIgnoreCase);
         }

@@ -88,7 +88,7 @@ namespace Actualizador.Cli
                 {
                     case Command.Ayuda: PrintHelp(); return ExitOk;
                     case Command.Version:
-                        Console.WriteLine(AppInfo.Name + " " + AppInfo.Version + (AppInfo.IsPortable ? " (portable)" : ""));
+                        Console.WriteLine(AppInfo.Name + " " + AppInfo.Version + (AppInfo.IsPortable ? " (portable)" : "") + " — " + AppInfo.Credit);
                         if (AppInfo.IsPortable) Console.WriteLine("Datos: " + AppInfo.DataDirectory + (AppInfo.PortableNote != null ? Environment.NewLine + AppInfo.PortableNote : ""));
                         return ExitOk;
                     case Command.Politica: return ShowPolicy();

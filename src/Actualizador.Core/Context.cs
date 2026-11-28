@@ -7,8 +7,12 @@ namespace Actualizador.Core
     public static class AppInfo
     {
         public const string Name = "Actualizador";
-        public const string Version = "2.0.46";
+        public const string Version = "2.0.47";
         const string BaseTitle = "Actualizador — programas, controladores y Windows";
+
+        /// <summary>2.0.47 (pedido del usuario): quién lo hizo, en «Acerca de», en los datos del ejecutable y en «Aplicaciones instaladas».</summary>
+        public const string Author = "Federico Bangher";
+        public const string Credit = "Herramienta creada por " + Author;
 
         /// <summary>
         /// 2.0.11: el nombre que tenía hasta la 2.0.10. Se sigue reconociendo donde hace falta para pasar de una a otra: la

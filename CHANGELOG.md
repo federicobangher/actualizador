@@ -1,5 +1,25 @@
 # Cambios
 
+## 2.0.47
+
+Pedido del usuario (28/11/2026): control y corrección de errores, y que «Acerca de» diga quién hizo el programa. Relevamiento sobre los
+registros del diagnóstico (06/11 al 26/11/2026).
+
+- **«Herramienta creada por Federico Bangher»** en «Acerca de» (debajo de la versión) y en `Actualizador.Cli --version`. También en los
+  datos del ejecutable (Propiedades › Detalles: compañía, autor, «© 2026 Federico Bangher») y como editor en «Aplicaciones instaladas»
+  (antes «Fede»; se sigue reconociendo a sí mismo con los dos).
+- **Búsquedas más rápidas: servidores que no responden.** go.acdsystems.com no respondió en NINGUNA de las 57 búsquedas de los registros;
+  stellarium.org (19 veces) y pawnio.eu (8) tampoco algunas. Cada vez eran 12 s de espera, una pausa y 12 s más del reintento: la etapa de
+  las páginas de cada programa tardaba ~30 s (60 s una vez) por un solo servidor. Ahora el que no respondió dos veces seguidas se
+  recuerda 7 días: se consulta una sola vez, con 5 s de espera, y en cuanto vuelve a responder se olvida. El programa de ese servidor
+  queda como antes cuando no responde (sin verificar, con el motivo).
+- **Tiempos de la búsqueda:** el detalle decía «páginas oficiales» dos veces (el proveedor, casi siempre 0 s, y la etapa que lee la versión
+  en la página de cada programa y contrasta con GitHub). La segunda ahora se llama «versión en la página de cada programa y en GitHub».
+- Revisado sin cambios: la fila opcional de Microsoft Store termina «sin cambios» cuando la Store no tiene nada (2 veces, correcto); el
+  aviso «COM … DISP_E_TYPEMISMATCH» no aparece desde el 21/11; ninguna actualización con error en los registros del 24/11 y 26/11 salvo Epic
+  Online Services (2.0.44 y 2.0.45).
+- Pruebas nuevas (Pruebas2047.cs).
+
 ## 2.0.46
 
 Pedido del usuario (26/11/2026), sobre lo pendiente de la auditoría de la 2.0.44: que alguien que entre a la cuenta de GitHub no pueda

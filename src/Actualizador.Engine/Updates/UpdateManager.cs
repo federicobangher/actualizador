@@ -275,7 +275,9 @@ namespace Actualizador.Updates
                 DeduplicateOthers(all);
                 foreach (var run in runs)
                     if (!abandoned.Contains(run)) times.Add(ProviderTitle(run.Provider.Name) + " " + Fmt.Elapsed(run.Elapsed));
-                if (siteElapsed.TotalSeconds >= 1) times.Add("páginas oficiales " + Fmt.Elapsed(siteElapsed));
+                // 2.0.47: decía «páginas oficiales» dos veces (el proveedor y esta etapa): esta es la versión publicada de cada programa
+                // en su página y el contraste con GitHub.
+                if (siteElapsed.TotalSeconds >= 1) times.Add("versión en la página de cada programa y en GitHub " + Fmt.Elapsed(siteElapsed));
 
                 // 2.0.8: componentes de Windows, juegos de Steam y programas propios (carpeta de versiones), sin internet.
                 try { LocalChecks.Resolve(ctx, all, ctx.Programs, notes, policy.IsSourceAllowed(ExternalProvider.ProviderId)); }

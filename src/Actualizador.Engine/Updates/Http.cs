@@ -35,6 +35,99 @@ namespace Actualizador.Updates
         }
     }
 
+    /// <summary>
+    /// 2.0.47 (relevamiento de los registros del 06/11 al 26/11/2026): go.acdsystems.com no respondió en NINGUNA de 57 búsquedas, y
+    /// stellarium.org y pawnio.eu varias veces. Cada vez eran 12 s, 2 s de pausa y 12 s más del reintento: la etapa de páginas oficiales
+    /// tardaba ~30 s (60 s una vez) por un solo servidor. Los que no respondieron se recuerdan 7 días (hosts_sin_respuesta.txt en la
+    /// carpeta de datos): se consultan una sola vez, con 5 s de espera, y en cuanto responden se olvidan.
+    /// </summary>
+    public static class UnresponsiveHosts
+    {
+        public const int Days = 7;
+        public const int QuickTimeoutMs = 5000;
+        const int MaxHosts = 200;
+        /// <summary>Sólo para las pruebas: otro archivo.</summary>
+        internal static string PathForTests;
+        static Dictionary<string, DateTime> hosts;
+        static readonly object Gate = new object();
+
+        static string FilePath { get { return PathForTests ?? System.IO.Path.Combine(AppInfo.DataDirectory, "hosts_sin_respuesta.txt"); } }
+
+        static Dictionary<string, DateTime> Load()
+        {
+            if (hosts != null) return hosts;
+            hosts = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                string f = FilePath;
+                if (System.IO.File.Exists(f))
+                    foreach (string line in System.IO.File.ReadAllLines(f))
+                    {
+                        string[] p = line.Trim().Split(' ');
+                        DateTime d;
+                        if (p.Length == 2 && p[0].Length > 0 && p[0].Length <= 253 && p[0].IndexOfAny(new[] { '/', '\\', ':' }) < 0 &&
+                            DateTime.TryParseExact(p[1], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out d) &&
+                            DateTime.UtcNow - d < TimeSpan.FromDays(Days) && hosts.Count < MaxHosts)
+                            hosts[p[0]] = d;
+                    }
+            }
+            catch (Exception ex) { Log.Info("Servidores que no respondieron: no se pudo leer (" + ex.Message + ")"); }
+            return hosts;
+        }
+
+        static void Save()
+        {
+            try
+            {
+                var sb = new StringBuilder();
+                foreach (var kv in hosts) sb.Append(kv.Key).Append(' ').Append(kv.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append("\r\n");
+                AtomicFile.WriteAllText(FilePath, sb.ToString(), new UTF8Encoding(false));
+            }
+            catch (Exception ex) { Log.Info("Servidores que no respondieron: no se pudo guardar (" + ex.Message + ")"); }
+        }
+
+        /// <summary>Sólo nombres de servidores de internet: no esta máquina ni direcciones IP (servidores de prueba, la red local).</summary>
+        static bool Applies(string host)
+        {
+            IPAddress ip;
+            return !string.IsNullOrEmpty(host) && !host.Equals("localhost", StringComparison.OrdinalIgnoreCase) && !IPAddress.TryParse(host.Trim('[', ']'), out ip);
+        }
+
+        public static bool IsKnown(string host)
+        {
+            if (!Applies(host)) return false;
+            lock (Gate) return Load().ContainsKey(host);
+        }
+
+        public static void Mark(string host)
+        {
+            if (!Applies(host)) return;
+            lock (Gate)
+            {
+                var h = Load();
+                DateTime d;
+                if (h.TryGetValue(host, out d) && d.Date == DateTime.UtcNow.Date) return;
+                if (!h.ContainsKey(host) && h.Count >= MaxHosts) return;
+                h[host] = DateTime.UtcNow.Date;
+                Save();
+            }
+            Log.Info(host + " no respondió: en las próximas búsquedas se consulta una sola vez, con " + QuickTimeoutMs / 1000 + " s de espera");
+        }
+
+        public static void Clear(string host)
+        {
+            if (!Applies(host)) return;
+            lock (Gate)
+            {
+                if (!Load().Remove(host)) return;
+                Save();
+            }
+            Log.Info(host + " volvió a responder");
+        }
+
+        internal static void ResetForTests() { lock (Gate) hosts = null; }
+    }
+
     /// <summary>HTTPS mínimo (.NET Framework 4.x) restringido a los servidores que decide cada llamador.</summary>
     public static class Http
     {
@@ -232,7 +325,7 @@ namespace Actualizador.Updates
         /// </summary>
         public static string GetString(string url, int timeoutMs, Func<Uri, bool> allowed, string accept)
         {
-            return WithRetries(url, delegate() { return GetStringOnce(url, timeoutMs, allowed, accept); });
+            return WithRetries(url, timeoutMs, delegate(int t) { return GetStringOnce(url, t, allowed, accept); });
         }
 
         /// <summary>
@@ -240,16 +333,30 @@ namespace Actualizador.Updates
         /// de la tanda (el servidor respondía y ahora ni se resuelve su nombre), se espera a que vuelva y se
         /// repite; si el canal seguro falló con TLS 1.3, se repite una vez sólo con TLS 1.2.
         /// </summary>
-        static string WithRetries(string url, Func<string> once)
+        static string WithRetries(string url, int timeoutMs, Func<int, string> once)
         {
             string host = SafeHost(url);
             bool waited = false, tlsFallback = false;
             int attempt = 1;
+            // 2.0.47: un servidor que no respondió en las últimas búsquedas (go.acdsystems.com en 57 de 57) se consulta una sola vez y
+            // con menos espera; si vuelve a responder, se lo olvida.
+            bool knownSlow = UnresponsiveHosts.IsKnown(host);
+            int timeout = knownSlow ? Math.Min(timeoutMs, UnresponsiveHosts.QuickTimeoutMs) : timeoutMs;
             while (true)
             {
-                try { return once(); }
+                try
+                {
+                    string text = once(timeout);
+                    if (knownSlow) UnresponsiveHosts.Clear(host);
+                    return text;
+                }
                 catch (HttpFailureException hf)
                 {
+                    if (hf.Status == WebExceptionStatus.Timeout && (knownSlow || attempt >= 2))
+                    {
+                        UnresponsiveHosts.Mark(host);
+                        if (knownSlow) throw new HttpFailureException(hf.Message + " (tampoco respondió en las búsquedas anteriores: se consultó una sola vez)", hf.InnerException, hf.StatusCode, hf.Status, false);
+                    }
                     if (!waited && ShouldWaitForNetwork(hf, host))
                     {
                         waited = true;
@@ -274,9 +381,9 @@ namespace Actualizador.Updates
         public static string PostForm(string url, string body, int timeoutMs, Func<Uri, bool> allowed)
         {
             byte[] data = Encoding.ASCII.GetBytes(body ?? "");
-            return WithRetries(url, delegate()
+            return WithRetries(url, timeoutMs, delegate(int t)
             {
-                return ReadText(url, timeoutMs, allowed, delegate(HttpWebRequest req)
+                return ReadText(url, t, allowed, delegate(HttpWebRequest req)
                 {
                     req.Method = "POST";
                     req.ServicePoint.Expect100Continue = false;    // sin la espera de «100 Continue» antes del cuerpo
@@ -317,7 +424,7 @@ namespace Actualizador.Updates
         {
             if (from < 0 || count <= 0 || count > 16 * 1024 * 1024) throw new ArgumentOutOfRangeException("count");
             RangeResult result = null;
-            WithRetries(url, delegate() { result = GetRangeOnce(url, from, count, timeoutMs, allowed); return ""; });
+            WithRetries(url, timeoutMs, delegate(int t) { result = GetRangeOnce(url, from, count, t, allowed); return ""; });
             return result;
         }
 

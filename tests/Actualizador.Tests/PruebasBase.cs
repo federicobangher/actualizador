@@ -40,6 +40,8 @@ namespace Actualizador.Tests
             try { Console.OutputEncoding = new UTF8Encoding(false); } catch { }
             samples = args.Length > 0 ? args[0] : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "samples");
             Performance.Light = false;   // 2.0.21: las pruebas, iguales en cualquier equipo (el modo liviano tiene su prueba)
+            // 2.0.47: los servidores que no responden se recuerdan en un archivo aparte, no en la carpeta de datos de quien prueba.
+            UnresponsiveHosts.PathForTests = Path.Combine(Path.GetTempPath(), "act-hosts-" + Guid.NewGuid().ToString("N") + ".txt");
             // --- Núcleo: versiones, formato, JSON, argumentos y procesos (PruebasNucleo.cs)
             Run("VersionUtil", TestVersions);
             Run("Fmt", TestFmt);
@@ -393,6 +395,11 @@ namespace Actualizador.Tests
             Run("antes de instalar, la firma se verifica contra lo bajado", TestInstalaSoloLoFirmado2046);
             Run("Firmar.cmd y sus guiones arman lo mismo que verifica el programa", TestGuionesDeFirma2046);
             Run("versión 2.0.46", TestVersion2046);
+            // --- 2.0.47 (Pruebas2047.cs)
+            Run("«Herramienta creada por Federico Bangher» en Acerca de, el ejecutable y Aplicaciones instaladas", TestCredito2047);
+            Run("un servidor que no responde se consulta una sola vez y con menos espera (go.acdsystems.com)", TestServidoresSinRespuesta2047);
+            Run("los tiempos de la búsqueda no repiten «páginas oficiales»", TestTiemposSinRepetir2047);
+            Run("versión 2.0.47", TestVersion2047);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;
