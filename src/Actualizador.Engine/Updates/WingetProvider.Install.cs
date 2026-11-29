@@ -251,6 +251,10 @@ namespace Actualizador.Updates
                     // La versión nueva usa otro tipo de instalador (Double Commander): se reinstala, verificada.
                     if (r.Started && !r.TimedOut && !r.Aborted && !ctx.CancelRequested && code == WingetDirect.TechMismatch)
                     {
+                        // 2.0.50: el manifiesto nuevo dice «portable» por error (Logi Options+): es el mismo instalador y se actualiza encima.
+                        DirectAttempt same = TryDirect(ctx, c, changed, delegate { return WingetDirect.TryInPlaceForMislabeled(ctx, c, w, Interactive, changed); });
+                        if (same.Handled) { changed(c); continue; }
+                        Log.Info(c.Name + ": actualización encima no disponible: " + same.NotApplicable);
                         ctx.Report(c.Name + ": la versión nueva usa otro tipo de instalador; se reinstala (primero se descarga y verifica la nueva)…");
                         string installArgs = UpgradeArgs(w, "install") + (archArg != null ? " --architecture " + archArg : "");
                         DirectAttempt d = TryDirect(ctx, c, changed, delegate { return WingetDirect.TryReinstall(ctx, c, w, Interactive, changed, delegate { return RunUpgrade(installArgs, last, guard); }, windowForInstallerOnly,

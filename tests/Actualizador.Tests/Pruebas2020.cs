@@ -254,7 +254,8 @@ namespace Actualizador.Tests
                 RobloxPlayer.WaitForTests = delegate { return null; };
                 string yaml = File.ReadAllText(Path.Combine(samples, "winget_manifest_roblox_0747.yaml"));
                 var m = WingetManifest.Parse(yaml);
-                Check(m.Installers.Count == 1 && m.Installers[0].Type == "portable", "el manifiesto real de la 0.747 es «portable» (por eso winget no puede con lo instalado)");
+                // 2.0.50: dice «portable» (por eso winget no puede con lo instalado), pero con interruptores de instalación: es un instalador.
+                Check(m.Installers.Count == 1 && m.Installers[0].MislabeledPortable && m.Installers[0].Type == "exe", "el manifiesto real de la 0.747 dice «portable» (por eso winget no puede con lo instalado)");
                 Check(RobloxPlayer.IsOfficialUrl(m.Installers[0].Url), "y su instalador es de setup.rbxcdn.com: " + m.Installers[0].Url);
                 Check(!RobloxPlayer.IsOfficialUrl("http://setup.rbxcdn.com/version-x-RobloxPlayerInstaller.exe") && !RobloxPlayer.IsOfficialUrl("https://rbxcdn.com.evil.net/version-x-RobloxPlayerInstaller.exe") &&
                       !RobloxPlayer.IsOfficialUrl("https://setup.rbxcdn.com/version-x-OtraCosa.exe"), "sólo HTTPS de rbxcdn.com y el instalador del reproductor");

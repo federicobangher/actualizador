@@ -68,8 +68,9 @@ namespace Actualizador.Updates
             }
             c.Status = UpdateStatus.AlDia;
             c.AvailableVersion = inst.Length > 0 ? inst : runningVersion;
-            c.Detail = "Es este programa (" + SelfDisplayName + " " + (inst.Length > 0 ? inst : runningVersion) + "). No está en winget: una versión nueva se instala " +
-                       "con el Instalar.cmd de esa versión, y se desinstala desde Configuración › Aplicaciones › Aplicaciones instaladas.";
+            // 2.0.50 (relevamiento): decía que una versión nueva «se instala con el Instalar.cmd», y desde la 2.0.32 se actualiza solo.
+            c.Detail = "Es este programa (" + SelfDisplayName + " " + (inst.Length > 0 ? inst : runningVersion) + "). No está en winget: se actualiza solo con las " +
+                       "versiones que publica en github.com/federicobangher/actualizador (lo avisa arriba al abrirlo), y se desinstala desde Configuración › Aplicaciones › Aplicaciones instaladas.";
         }
 
         const RegexOptions RX = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled;

@@ -187,6 +187,55 @@ namespace Actualizador.Core
         }
 
         /// <summary>
+        /// 2.0.50 (auditoría): carpeta FIJA que sólo pueden escribir SYSTEM y Administradores, para datos que un proceso elevado vuelve a
+        /// leer en otra ejecución (las consultas guardadas de GitHub). %LOCALAPPDATA% lo puede escribir cualquier proceso de la cuenta sin
+        /// elevar. Está en C:\Windows\Temp\&lt;nombre&gt;: si no existe se crea con esos permisos; si existe, se usa sólo si su dueño es
+        /// SYSTEM o Administradores, no es un enlace, sus permisos no se heredan y nadie más puede escribir (alguien sin privilegios pudo
+        /// crearla antes con sus permisos). null si no se puede asegurar (o si no está elevado: ahí no hay límite que proteger).
+        /// </summary>
+        public static string ProtectedMachineDirectory(string name)
+        {
+            if (!Elevated || string.IsNullOrEmpty(name) || name.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 || name.Contains("..")) return null;
+            try
+            {
+                string dir = Path.Combine(Path.Combine(Windows, "Temp"), name);
+                var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+                var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+                if (!Directory.Exists(dir))
+                {
+                    var sec = new DirectorySecurity();
+                    sec.SetAccessRuleProtection(true, false);
+                    var inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+                    sec.AddAccessRule(new FileSystemAccessRule(system, FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
+                    sec.AddAccessRule(new FileSystemAccessRule(admins, FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
+                    sec.SetOwner(admins);
+#if NET5_0_OR_GREATER
+                    new DirectoryInfo(dir).Create(sec);
+#else
+                    Directory.CreateDirectory(dir, sec);
+#endif
+                }
+                var info = new DirectoryInfo(dir);
+                if ((info.Attributes & FileAttributes.ReparsePoint) != 0) return null;
+                var acl = info.GetAccessControl();
+                var owner = acl.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+                if (owner == null || !(owner.Equals(admins) || owner.Equals(system))) return null;
+                if (!acl.AreAccessRulesProtected) return null;
+                const FileSystemRights write = FileSystemRights.WriteData | FileSystemRights.AppendData | FileSystemRights.WriteExtendedAttributes |
+                                               FileSystemRights.WriteAttributes | FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles |
+                                               FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
+                foreach (FileSystemAccessRule r in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+                {
+                    if (r.AccessControlType != AccessControlType.Allow || (r.FileSystemRights & write) == 0) continue;
+                    var sid = r.IdentityReference as SecurityIdentifier;
+                    if (sid == null || !(sid.Equals(admins) || sid.Equals(system))) return null;
+                }
+                return dir;
+            }
+            catch (Exception ex) { Log.Info("Carpeta protegida " + name + ": " + ex.Message); return null; }
+        }
+
+        /// <summary>
         /// ¿Se puede escribir o borrar en esta carpeta de datos del programa? Siempre, salvo que el
         /// proceso esté elevado y algún tramo desde %LOCALAPPDATA% (o, en la portable, desde la carpeta
         /// del programa) sea un enlace.

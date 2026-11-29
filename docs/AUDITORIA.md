@@ -1,3 +1,35 @@
+# Auditoría de Actualizador (2.0.50, 28/11/2026)
+
+Alcance: todo lo cambiado desde la auditoría de la 2.0.44 (2.0.45 a 2.0.50) y el diagnóstico del 28/11/2026 21:21 (Pc1).
+
+## Errores (relevamiento)
+
+| # | Síntoma | Causa | Arreglo |
+|---|---|---|---|
+| 1 | Logi Options+ 2.9 → 3.0 falla 6 veces: «el instalador es de tipo portable, que sólo puede instalar winget» | El manifiesto de winget de la 3.0.1024647 dice «portable» pero publica el instalador oficial con «Silent: /quiet» | Un «portable» .exe con interruptores de instalación se trata como instalador; con el mismo ProductCode que lo instalado se actualiza encima, sin desinstalar |
+| 2 | «GitHub limitó las consultas»: Cura sin comparar, 7-Zip sin su SHA-256 | 60 consultas por hora sin cuenta, por IP, compartidas por los equipos de la red | Consultas de versiones guardadas 30 min, y hasta 3 días si GitHub responde que se pasó el límite; lo que verifica descargas nunca se guarda |
+| 3 | La fila de Actualizador decía «se instala con el Instalar.cmd» | Texto anterior a la actualización sola (2.0.32) | Dice que se actualiza solo desde GitHub |
+| 4 | «winget no pudo descargarlo» al fallar la descarga de la actualización encima | Mensaje pensado para otro caso | Mensaje propio |
+
+Revisado sin cambios: las 52 filas sin verificar (componentes, juegos, programas sin fuente de versiones; todas con su motivo); la fila
+de Logi Options+ sigue en «Disponibles» con la falla (2.0.49); sin excepciones del programa en los registros del día.
+
+## Seguridad
+
+| # | Riesgo | Arreglo |
+|---|---|---|
+| 1 | Las consultas guardadas de GitHub (de donde salen las direcciones de descarga, p. ej. de Cura) en %LOCALAPPDATA%: un proceso SIN elevar de la misma cuenta podía cambiarlas y el Actualizador elevado las usaba | Elevado, se guardan sólo en C:\Windows\Temp\Actualizador-github con permisos exclusivos de SYSTEM y Administradores; si la carpeta existe con otro dueño o permisos, no se guarda ni se lee nada |
+| 2 | Que lo guardado sirva para verificar una descarga | Nunca se guarda releases/tags/… (SHA-256 de 7-Zip) ni el catálogo de winget |
+
+Diseño revisado sin cambios: cookies por pedido en las redirecciones (2.0.45, cada cookie para su dominio, sólo durante ese pedido);
+`winget download` (2.0.45: carpeta privada, se usa sólo el archivo con el SHA-256 del catálogo); firma propia de las versiones (2.0.46);
+servidores que no responden (2.0.47: sólo acorta esperas, nunca esconde una falla); `--custom "ALLUSERS=1"` (2.0.48: texto fijo);
+desinstalación silenciosa de Logi (texto fijo); lo que falló sigue en «Disponibles» (2.0.49: el historial sólo puede agregar filas
+pendientes, no instalar nada); actualización encima de Logi (2.0.50: instalador oficial del manifiesto, SHA-256 del catálogo, tipo de
+archivo y firma no revocada, como cualquier vía directa).
+
+---
+
 # Auditoría de Actualizador (2.0.44, 26/11/2026)
 
 Alcance: lo nuevo desde la auditoría de la 2.0.41 (aprovisionamiento para todos de la 2.0.42, red de seguridad de «Disponibles» de la

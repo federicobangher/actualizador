@@ -13,6 +13,14 @@ namespace Actualizador.Updates
         public string Architecture = "", Type = "", NestedType = "", Scope = "", Locale = "";
         public string Url = "", Sha256 = "", UpgradeBehavior = "", Elevation = "";
         public string NestedFile = "";
+        /// <summary>ProductCode del manifiesto (la clave con que el programa se registra en «Aplicaciones instaladas»), o "".</summary>
+        public string ProductCode = "";
+        /// <summary>
+        /// 2.0.50 (diagnóstico del usuario, 28/11/2026 21:21): el manifiesto de Logi Options+ 3.0.1024647 dice «portable» pero publica
+        /// logioptionsplus_installer.exe con «Silent: /quiet»: un portable no tiene interruptores de instalación, así que en realidad es
+        /// un instalador (.exe). Se trata como tal (Type = "exe"); winget lo sigue viendo como portable y no lo actualiza.
+        /// </summary>
+        public bool MislabeledPortable;
         /// <summary>MinimumOSVersion del manifiesto («10.0.17763.0»), o "".</summary>
         public string MinOs = "";
         public bool IsArchive { get { return Type == "zip"; } }
@@ -47,7 +55,7 @@ namespace Actualizador.Updates
         static readonly string[] Inherited =
         {
             "InstallerType", "NestedInstallerType", "Scope", "InstallerLocale", "UpgradeBehavior", "ElevationRequirement",
-            "Architecture", "InstallerUrl", "InstallerSha256", "MinimumOSVersion"
+            "Architecture", "InstallerUrl", "InstallerSha256", "MinimumOSVersion", "ProductCode"
         };
 
         public static WingetManifest Parse(string yaml)
@@ -93,6 +101,13 @@ namespace Actualizador.Updates
                     foreach (object o2 in modes) { string md = o2 as string; if (!string.IsNullOrEmpty(md)) i.InstallModes.Add(md.Trim().ToLowerInvariant()); }
                 AddReturnCodes(i, MiniYaml.List(root, "ExpectedReturnCodes"));
                 AddReturnCodes(i, MiniYaml.List(item, "ExpectedReturnCodes"));
+                i.ProductCode = fields["ProductCode"];
+                if (i.Type == "portable" && i.NestedType.Length == 0 && (i.Switch("Silent") != null || i.Switch("SilentWithProgress") != null) &&
+                    i.Url.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    i.Type = "exe";
+                    i.MislabeledPortable = true;
+                }
                 m.Installers.Add(i);
             }
             return m;

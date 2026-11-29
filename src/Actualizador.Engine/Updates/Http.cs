@@ -128,6 +128,127 @@ namespace Actualizador.Updates
         internal static void ResetForTests() { lock (Gate) hosts = null; }
     }
 
+    /// <summary>
+    /// 2.0.50 (diagnóstico del usuario, 28/11/2026 21:21: «GitHub limitó las consultas (admite 60 por hora sin cuenta)», UltiMaker Cura sin
+    /// comparar y 7-Zip sin su SHA-256). GitHub admite 60 consultas por hora sin cuenta por dirección IP, compartidas por todos los equipos
+    /// de la misma red; ese día hubo 8 búsquedas en hora y media en dos equipos. Las consultas de versiones (releases/latest y la lista de
+    /// versiones) se guardan: dentro de los 30 minutos se usa lo guardado sin consultar, y si GitHub responde que se pasó el límite se usa
+    /// lo guardado de hasta 3 días (se anota en el registro). Lo que sirve para VERIFICAR una descarga (releases/tags/…, de donde sale el
+    /// SHA-256 de 7-Zip) y el catálogo de winget no se guardan nunca: eso siempre se consulta en el momento.
+    /// </summary>
+    public static class GitHubApiCache
+    {
+        public static readonly TimeSpan Fresh = TimeSpan.FromMinutes(30);
+        public static readonly TimeSpan StaleOnLimit = TimeSpan.FromDays(3);
+        const int MaxBody = 2 * 1024 * 1024;
+        /// <summary>Sólo para las pruebas: otra carpeta.</summary>
+        internal static string DirForTests;
+        /// <summary>Sólo para las pruebas: la hora.</summary>
+        internal static Func<DateTime> NowForTests;
+        static DateTime Now { get { return NowForTests != null ? NowForTests() : DateTime.UtcNow; } }
+
+        /// <summary>¿Esta dirección se puede guardar? Sólo versiones publicadas en api.github.com/repos/…/releases(/latest).</summary>
+        public static bool Applies(string url)
+        {
+            Uri u;
+            if (string.IsNullOrEmpty(url) || !Uri.TryCreate(url, UriKind.Absolute, out u) || !GitHubRules.IsApi(u)) return false;
+            string p = u.AbsolutePath.ToLowerInvariant();
+            if (!p.StartsWith("/repos/", StringComparison.Ordinal) || p.Contains("/contents/") || p.Contains("/releases/tags/")) return false;
+            return p.EndsWith("/releases/latest", StringComparison.Ordinal) || p.EndsWith("/releases", StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// Dónde se guardan. Elevado: una carpeta que sólo pueden escribir SYSTEM y Administradores (las respuestas dicen de dónde bajar
+        /// instaladores: un proceso sin elevar de la cuenta no tiene que poder cambiarlas); si no se puede asegurar, no se guarda nada.
+        /// Sin elevar, la carpeta de datos del equipo.
+        /// </summary>
+        static string Dir
+        {
+            get
+            {
+                if (DirForTests != null) return DirForTests;
+                if (SafePaths.Elevated) return SafePaths.ProtectedMachineDirectory("Actualizador-github");
+                return System.IO.Path.Combine(AppInfo.MachineDataDirectory, "github");
+            }
+        }
+
+        static string FileFor(string url)
+        {
+            string dir = Dir;
+            if (dir == null) return null;
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                return System.IO.Path.Combine(dir, BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(url))).Replace("-", "").Substring(0, 32).ToLowerInvariant() + ".txt");
+        }
+
+        /// <summary>Lo guardado para esa dirección (cuándo, UTC, y el texto), o null.</summary>
+        internal static KeyValuePair<DateTime, string>? Load(string url)
+        {
+            try
+            {
+                string f = FileFor(url);
+                if (f == null || !System.IO.File.Exists(f)) return null;
+                if ((System.IO.File.GetAttributes(f) & System.IO.FileAttributes.ReparsePoint) != 0) return null;
+                string text = System.IO.File.ReadAllText(f, Encoding.UTF8);
+                int a = text.IndexOf('\n'), b = a < 0 ? -1 : text.IndexOf('\n', a + 1);
+                if (a < 0 || b < 0 || text.Substring(0, a).TrimEnd('\r') != url) return null;   // otra dirección con el mismo nombre: no
+                long ticks;
+                if (!long.TryParse(text.Substring(a + 1, b - a - 1).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out ticks) ||
+                    ticks < DateTime.MinValue.Ticks || ticks > DateTime.MaxValue.Ticks) return null;
+                var when = new DateTime(ticks, DateTimeKind.Utc);
+                if (when > Now.AddMinutes(5)) return null;
+                return new KeyValuePair<DateTime, string>(when, text.Substring(b + 1));
+            }
+            catch (Exception ex) { Log.Info("Consultas guardadas de GitHub: " + ex.Message); return null; }
+        }
+
+        static void Save(string url, string body)
+        {
+            if (body == null || body.Length > MaxBody) return;
+            try
+            {
+                string dir = Dir;
+                if (dir == null) return;
+                if (DirForTests == null && !SafePaths.Elevated && !SafePaths.EnsureDataDirectory(dir)) return;
+                System.IO.Directory.CreateDirectory(dir);
+                AtomicFile.WriteAllText(FileFor(url), url + "\n" + Now.Ticks.ToString(CultureInfo.InvariantCulture) + "\n" + body, new UTF8Encoding(false));
+            }
+            catch (Exception ex) { Log.Info("Consultas guardadas de GitHub: no se pudo guardar (" + ex.Message + ")"); }
+        }
+
+        /// <summary>¿GitHub dijo que se pasó el límite de consultas?</summary>
+        public static bool IsRateLimit(Exception ex)
+        {
+            var hf = ex as HttpFailureException;
+            if (hf == null) return false;
+            return hf.StatusCode == 429 || (hf.StatusCode == 403 && (hf.Message ?? "").IndexOf("rate limit", StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        public static string Get(string url, Func<string> fetch)
+        {
+            var saved = Load(url);
+            if (saved.HasValue && Now - saved.Value.Key < Fresh)
+            {
+                Log.Info("GitHub: se usa la consulta de hace " + Math.Max(1, (int)(Now - saved.Value.Key).TotalMinutes) + " min (" + url.Replace("https://api.github.com/repos/", "") + ")");
+                return saved.Value.Value;
+            }
+            try
+            {
+                string body = fetch();
+                Save(url, body);
+                return body;
+            }
+            catch (Exception ex)
+            {
+                if (IsRateLimit(ex) && saved.HasValue && Now - saved.Value.Key < StaleOnLimit)
+                {
+                    Log.Info("GitHub limitó las consultas: se usa la de hace " + Fmt.Elapsed(Now - saved.Value.Key) + " (" + url.Replace("https://api.github.com/repos/", "") + ")");
+                    return saved.Value.Value;
+                }
+                throw;
+            }
+        }
+    }
+
     /// <summary>HTTPS mínimo (.NET Framework 4.x) restringido a los servidores que decide cada llamador.</summary>
     public static class Http
     {
@@ -325,7 +446,8 @@ namespace Actualizador.Updates
         /// </summary>
         public static string GetString(string url, int timeoutMs, Func<Uri, bool> allowed, string accept)
         {
-            return WithRetries(url, timeoutMs, delegate(int t) { return GetStringOnce(url, t, allowed, accept); });
+            Func<string> fetch = delegate { return WithRetries(url, timeoutMs, delegate(int t) { return GetStringOnce(url, t, allowed, accept); }); };
+            return GitHubApiCache.Applies(url) ? GitHubApiCache.Get(url, fetch) : fetch();
         }
 
         /// <summary>

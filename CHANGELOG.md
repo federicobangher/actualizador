@@ -1,5 +1,29 @@
 # Cambios
 
+## 2.0.50
+
+Diagnóstico del usuario (28/11/2026, 21:21, Pc1, con la 2.0.49) y pedido de relevamiento y auditoría completos.
+
+- **Logi Options+ 2.9 → 3.0, la causa real.** El manifiesto de winget de la 3.0.1024647 dice «portable», pero publica el instalador
+  oficial (logioptionsplus_installer.exe) con «Silent: /quiet»: un portable no tiene interruptores de instalación. Por eso winget dice
+  «otro tipo de instalador» y no lo actualiza, y la reinstalación de Actualizador se cortaba («el instalador es de tipo portable, que sólo
+  puede instalar winget»). Ahora un «portable» .exe con interruptores de instalación se trata como el instalador que es. Si además
+  registra el programa con la misma clave (ProductCode) que la copia instalada, se actualiza encima con su instalador oficial verificado
+  (SHA-256 del catálogo, /quiet), sin desinstalar nada, como lo haría el propio fabricante; si no, sigue la reinstalación verificada.
+  (Roblox tiene el mismo error en su manifiesto; ya tenía su propio camino desde la 2.0.20.)
+- **GitHub limitó las consultas otra vez** (8 búsquedas en hora y media en dos equipos de la misma red; GitHub admite 60 por hora sin
+  cuenta, por dirección IP): UltiMaker Cura quedaba sin comparar y 7-Zip sin su SHA-256. Las consultas de versiones a GitHub
+  (releases/latest y la lista de versiones) se guardan en la carpeta del equipo: dentro de los 30 minutos se usa lo guardado sin consultar,
+  y si GitHub responde que se pasó el límite se usa lo guardado de hasta 3 días. Lo que sirve para VERIFICAR una descarga (el SHA-256 que
+  publica cada versión) y el catálogo de winget no se guardan nunca. Auditoría: elevado, se guardan sólo en una carpeta que únicamente
+  pueden escribir SYSTEM y Administradores (C:\Windows\Temp\Actualizador-github), para que un proceso sin elevar no pueda cambiar de
+  dónde se bajan los instaladores; si esa carpeta existe con otro dueño o permisos, no se usa.
+- La fila de Actualizador decía que una versión nueva «se instala con el Instalar.cmd de esa versión»: desde la 2.0.32 se actualiza solo.
+- Mensaje: cuando falla la descarga del instalador oficial al actualizar encima ya no dice «winget no pudo descargarlo».
+- Relevamiento del resto del diagnóstico: sin otras actualizaciones con error; las 52 filas sin verificar tienen su motivo (componentes,
+  juegos, programas sin fuente de versiones), sin errores del programa. Detalle en docs/AUDITORIA.md.
+- Pruebas nuevas (Pruebas2050.cs).
+
 ## 2.0.49
 
 Usuario (28/11/2026, 21:01): «cuando algo da falla no tiene que salir de los disponibles; de la única forma que tiene que salir es cuando

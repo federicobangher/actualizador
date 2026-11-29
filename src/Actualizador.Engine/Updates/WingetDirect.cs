@@ -251,7 +251,9 @@ namespace Actualizador.Updates
                 Log.Error("Descarga directa de " + c.Name, ex);
                 InstallerSupport.Fail(c, hashCase
                     ? "El catálogo de winget tiene un hash viejo y no se pudo bajar el instalador nuevo: " + Http.Describe(ex)
-                    : "winget no pudo descargarlo (" + WingetProvider.Describe(wingetCode) + ") y la descarga directa tampoco: " + Http.Describe(ex));
+                    : wingetCode == TechMismatch
+                        ? "No se pudo bajar el instalador oficial de la versión nueva (no se tocó nada): " + Http.Describe(ex)   // 2.0.50: actualización encima
+                        : "winget no pudo descargarlo (" + WingetProvider.Describe(wingetCode) + ") y la descarga directa tampoco: " + Http.Describe(ex));
             }
             finally { if (dir != null) BrowserProvider.TryDeleteDir(dir); }
             return a;
@@ -394,6 +396,38 @@ namespace Actualizador.Updates
         ///  3. se instala la nueva con los interruptores que usaría winget;
         ///  4. si ese instalador fallara, se prueba una vez con «winget install».
         /// </summary>
+        /// <summary>
+        /// 2.0.50 (Logi Options+): «otro tipo de instalador» que en realidad no lo es. El manifiesto nuevo dice «portable» por error pero
+        /// es el mismo instalador del fabricante (<see cref="WingetInstaller.MislabeledPortable"/>) y registra el programa con la misma
+        /// clave (ProductCode) que la copia instalada: se actualiza encima, como haría el propio fabricante, con su instalador oficial
+        /// verificado (SHA-256 del catálogo), sin desinstalar nada. Si no es exactamente ese caso, NotApplicable y sigue la reinstalación.
+        /// </summary>
+        public static DirectAttempt TryInPlaceForMislabeled(UpdateContext ctx, UpdateCandidate c, WingetRow w, bool interactive, Action<UpdateCandidate> changed)
+        {
+            var a = new DirectAttempt();
+            if (!string.Equals(w.Source, "winget", StringComparison.OrdinalIgnoreCase)) { a.NotApplicable = "no es del repositorio winget"; return a; }
+            var prog = WingetProvider.FindProgram(ctx.Programs, w.Name, w.Version);
+            if (prog == null) { a.NotApplicable = "no se encontró el programa en el registro"; return a; }
+            WingetManifest m;
+            try { m = FetchManifest(w.Id, c.AvailableVersion); }
+            catch (OperationCanceledByUserException) { throw; }
+            catch (Exception ex) { a.NotApplicable = "no se pudo leer su manifiesto (" + Http.Describe(ex) + ")"; return a; }
+            string key = RegistryLeaf(prog.RegistryKey);
+            bool same = false;
+            foreach (var i in m.Installers)
+                if (i.MislabeledPortable && i.ProductCode.Length > 0 && string.Equals(i.ProductCode.Trim('{', '}', ' '), key.Trim('{', '}', ' '), StringComparison.OrdinalIgnoreCase)) same = true;
+            if (!same) { a.NotApplicable = "el instalador nuevo no es el mismo producto que el instalado"; return a; }
+            Log.Info(c.Name + ": el manifiesto dice «portable» pero es el instalador del fabricante (mismo ProductCode " + key + "): se actualiza encima, sin desinstalar");
+            return TryInstall(ctx, c, w, "", TechMismatch, interactive, changed);
+        }
+
+        static string RegistryLeaf(string registryKey)
+        {
+            string k = (registryKey ?? "").TrimEnd('\\');
+            int i = k.LastIndexOf('\\');
+            return i >= 0 ? k.Substring(i + 1) : k;
+        }
+
         public static DirectAttempt TryReinstall(UpdateContext ctx, UpdateCandidate c, WingetRow w, bool interactive,
                                                  Action<UpdateCandidate> changed, Func<ProcResult> wingetInstall)
         {

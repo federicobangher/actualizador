@@ -409,6 +409,13 @@ namespace Actualizador.Tests
             // --- 2.0.49 (Pruebas2049.cs)
             Run("lo que falló no sale de «Disponibles» hasta que se actualiza", TestFallidaSigueDisponible2049);
             Run("versión 2.0.49", TestVersion2049);
+            // --- 2.0.50 (Pruebas2050.cs)
+            Run("«portable» con interruptores de instalación es un instalador (Logi Options+ 3.0)", TestPortableQueEsInstalador2050);
+            Run("Logi Options+: mismo producto se actualiza encima; si no, reinstalación verificada", TestLogiEncima2050);
+            Run("consultas de versiones a GitHub guardadas: menos consultas y sin fallar por el límite", TestConsultasGuardadasDeGitHub2050);
+            Run("auditoría: elevado, lo guardado de GitHub sólo en una carpeta que no puede escribir un proceso sin elevar", TestCarpetaProtegida2050);
+            Run("la fila de Actualizador dice que se actualiza solo", TestFilaDeActualizador2050);
+            Run("versión 2.0.50", TestVersion2050);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;
