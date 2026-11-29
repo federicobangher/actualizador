@@ -222,11 +222,25 @@ namespace Actualizador.Updates
                     string args = WingetRules.BuildArguments(inst, installFile, interactive, MsiLog(w.Id, inst), out msiexec, out why);
                     if (args == null) { InstallerSupport.Fail(c, "No se pudo preparar el instalador oficial: " + why); return a; }
                     string exe = msiexec ? Path.Combine(SafePaths.System32, "msiexec.exe") : installFile;
+                    string ownLog = null;
+                    if (!msiexec)
+                    {
+                        args += BackgroundInstall.LogArgs(installFile, dir, out ownLog);
+                        if (!BackgroundInstall.WaitForPrevious(ctx, c, changed, installFile))
+                        {
+                            InstallerSupport.Fail(c, "Sigue trabajando una instalación anterior de " + c.Name + "; no se lanzó otra encima. Probá de nuevo en unos minutos");
+                            return a;
+                        }
+                    }
                     ctx.Report("Instalando " + c.Name + " " + m.Version + " con el instalador oficial (" + how + ")…");
                     InstallerSupport.Progress(c, changed, "Instalando (descarga directa verificada)…");
                     Log.Info("Instalador de " + c.Name + ": " + Path.GetFileName(exe) + " " + args);
+                    DateTime startedUtc = DateTime.UtcNow;
                     var r = ProcessRunner.RunInstaller(exe, args, 45 * 60 * 1000, BrowserProvider.InstallerEnvironment(dir), dir, hold);
                     Log.Info("Instalador de " + c.Name + " terminó: " + r.Describe());
+                    if (!msiexec && r.Started && !r.TimedOut && WingetRules.InterpretExit(inst, r.ExitCode).Success)
+                        BackgroundInstall.WaitForVersion(ctx, c, changed, installFile, startedUtc, m.Version, delegate { return InstalledVersionNow(ctx, prog != null ? prog.Name : c.Name); });
+                    BackgroundInstall.KeepLog(ownLog, w.Id);
                     if (!r.Started) { InstallerSupport.Fail(c, "No se pudo ejecutar el instalador descargado: " + r.Describe()); return a; }
                     if (r.TimedOut) { InstallerSupport.Fail(c, "El instalador descargado no terminó en 45 minutos"); return a; }
                     var exit = WingetRules.InterpretExit(inst, r.ExitCode);
@@ -637,11 +651,21 @@ namespace Actualizador.Updates
                     string args = WingetRules.BuildArguments(inst, installFile, installWindow, MsiLog(w.Id, inst), out msiexec, out why);
                     if (args == null) { InstallerSupport.Fail(c, "No se pudo preparar el instalador nuevo (" + why + "); no se instaló la nueva"); return a; }
                     string exe = msiexec ? Path.Combine(SafePaths.System32, "msiexec.exe") : installFile;
+                    string ownLog = null;
+                    if (!msiexec)
+                    {
+                        args += BackgroundInstall.LogArgs(installFile, dir, out ownLog);
+                        BackgroundInstall.WaitForPrevious(ctx, c, changed, installFile);
+                    }
                     ctx.Report("Instalando " + c.Name + " " + m.Version + " (" + newText + ", SHA-256 del catálogo verificado)…");
                     InstallerSupport.Progress(c, changed, "Instalando la versión nueva (" + newText + ")…");
                     Log.Info("Instalador de " + c.Name + ": " + Path.GetFileName(exe) + " " + args);
+                    DateTime startedUtc = DateTime.UtcNow;
                     var r = ProcessRunner.RunInstaller(exe, args, 45 * 60 * 1000, BrowserProvider.InstallerEnvironment(dir), dir, hold);
                     Log.Info("Instalador de " + c.Name + " terminó: " + r.Describe());
+                    if (!msiexec && r.Started && !r.TimedOut && WingetRules.InterpretExit(inst, r.ExitCode).Success)
+                        BackgroundInstall.WaitForVersion(ctx, c, changed, installFile, startedUtc, m.Version, delegate { return InstalledVersionNow(ctx, prog != null ? prog.Name : c.Name); });
+                    BackgroundInstall.KeepLog(ownLog, w.Id);
                     var exit = r.Started && !r.TimedOut ? WingetRules.InterpretExit(inst, r.ExitCode) : null;
                     string how = "reinstalada: la versión nueva usa otro tipo de instalador (" + oldText + " → " + newText +
                                  "), así que se desinstaló " + oldVersion + " y se instaló la " + m.Version + " verificada con el SHA-256 del catálogo";

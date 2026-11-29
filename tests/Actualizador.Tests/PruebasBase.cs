@@ -416,6 +416,11 @@ namespace Actualizador.Tests
             Run("auditoría: elevado, lo guardado de GitHub sólo en una carpeta que no puede escribir un proceso sin elevar", TestCarpetaProtegida2050);
             Run("la fila de Actualizador dice que se actualiza solo", TestFilaDeActualizador2050);
             Run("versión 2.0.50", TestVersion2050);
+            // --- 2.0.51 (Pruebas2051.cs)
+            Run("qué procesos siguen instalando (y cuáles no: el agente del programa, Windows)", TestProcesosDeInstalacion2051);
+            Run("Logi Options+: se espera la instalación que sigue en segundo plano y a una anterior", TestEsperaInstalacionEnSegundoPlano2051);
+            Run("Logi Options+: se guarda el registro de su instalador para el diagnóstico", TestRegistroDelInstaladorDeLogi2051);
+            Run("versión 2.0.51", TestVersion2051);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

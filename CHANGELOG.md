@@ -1,5 +1,21 @@
 # Cambios
 
+## 2.0.51
+
+Diagnóstico del usuario (28/11/2026, 21:58, Pc1, con la 2.0.50): «seguimos con lo mismo» con Logi Options+.
+
+- **Logi Options+: se comprobaba la versión antes de que terminara la instalación.** La 2.0.50 ya lo actualizaba encima con su
+  instalador oficial verificado, pero logioptionsplus_installer.exe arranca la instalación y termina enseguida (2,4 s, código 0): la
+  instalación sigue en segundo plano con otros procesos, fuera de la carpeta de la descarga. Actualizador miraba el registro en ese
+  momento («terminó sin error, pero no cambió nada») y, al volver a intentar, el instalador nuevo chocaba con el que seguía trabajando
+  (código 32). Ahora, cuando el instalador termina bien y la versión todavía no cambió, se espera mientras sigan corriendo procesos de
+  instalación (el mismo instalador en otra carpeta, o un «…installer/setup/updater…» que arrancó después; no el programa en sí ni los
+  procesos de Windows) y hasta un minuto más sin ninguno, con un tope de 15 minutos. Antes de lanzar un instalador también se espera si
+  sigue trabajando uno anterior con el mismo nombre, en vez de lanzarlo encima. No se aplica a msiexec (ya espera a Windows Installer).
+- Al instalador de Logi se le pide su propio registro (/log, documentado por Logitech) y se guarda en la carpeta de registros
+  (instalador-Logitech.OptionsPlus.log), así que entra en el diagnóstico si vuelve a fallar.
+- Pruebas nuevas (Pruebas2051.cs).
+
 ## 2.0.50
 
 Diagnóstico del usuario (28/11/2026, 21:21, Pc1, con la 2.0.49) y pedido de relevamiento y auditoría completos.
