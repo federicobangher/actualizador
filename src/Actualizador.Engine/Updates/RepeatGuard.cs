@@ -118,6 +118,69 @@ namespace Actualizador.Updates
             return o;
         }
 
+        /// <summary>
+        /// 2.0.49 (usuario, 28/11/2026 21:01: «cuando algo da falla no tiene que salir de los disponibles; de la única forma que tiene que
+        /// salir es cuando se actualiza, si no tiene que estar siempre»). Lo que falló y en la búsqueda siguiente la fuente ya no ofrece
+        /// (winget lo da «Al día», la página no se pudo leer, quedó «sin verificar»…) volvía a «Al día y sin verificar» aunque seguía con la
+        /// versión vieja. Con el historial de este equipo: si la última vez que se intentó actualizar algo FALLÓ y ninguna copia instalada
+        /// llegó a la versión que se ofrecía, la fila vuelve a «Disponibles» con la versión que se ofrecía y el motivo. Sale sólo cuando se
+        /// actualiza (la instalada llega a esa versión), cuando ya no está instalado o cuando el usuario lo ignora a propósito.
+        /// </summary>
+        public static int KeepFailedPending(List<UpdateCandidate> all, List<HistoryEntry> history, DateTime nowLocal, string computer)
+        {
+            int kept = 0;
+            if (all == null || history == null || history.Count == 0) return 0;
+            // Lo último que pasó con cada programa (por tipo y nombre), en este equipo y dentro de la ventana.
+            var last = new Dictionary<string, HistoryEntry>(StringComparer.OrdinalIgnoreCase);
+            foreach (var e in history)
+            {
+                if (e == null || string.IsNullOrEmpty(e.Name) || nowLocal - e.When > Window || e.When > nowLocal.AddMinutes(5)) continue;
+                if (!e.Succeeded && !e.Failed) continue;
+                if (!string.IsNullOrEmpty(computer) && !string.IsNullOrEmpty(e.Computer) && !e.Computer.Equals(computer, StringComparison.OrdinalIgnoreCase)) continue;
+                string key = e.Kind + "|" + e.Name.Trim();
+                HistoryEntry prev;
+                if (!last.TryGetValue(key, out prev) || e.When >= prev.When) last[key] = e;
+            }
+            foreach (var e in last.Values)
+            {
+                if (!e.Failed) continue;
+                string offered = LeadingVersion((e.Offered ?? "").Trim());
+                if (offered.Length == 0 || VersionUtil.Parse(offered) == null) continue;
+                var rows = all.FindAll(delegate(UpdateCandidate c)
+                {
+                    return c != null && !string.IsNullOrEmpty(c.Name) && c.Name.Trim().Equals(e.Name.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                           UpdateCandidate.KindText(c.Kind) == e.Kind;
+                });
+                if (rows.Count == 0) continue;                                   // ya no está instalado (o cambió de nombre al actualizarse)
+                // ¿Alguna copia (por nombre o por su identificador) ya llegó a la versión que se ofrecía? Entonces se actualizó.
+                bool reached = false;
+                foreach (var c in all)
+                {
+                    if (c == null) continue;
+                    bool same = rows.Contains(c) || (!string.IsNullOrEmpty(c.Identifier) && rows.Exists(delegate(UpdateCandidate r) { return string.Equals(r.Identifier, c.Identifier, StringComparison.OrdinalIgnoreCase); }));
+                    if (!same) continue;
+                    string inst = LeadingVersion((c.InstalledVersion ?? "").Trim());
+                    if (inst.Length > 0 && VersionUtil.Parse(inst) != null && VersionUtil.Compare(inst, offered) >= 0) { reached = true; break; }
+                }
+                if (reached) continue;
+                foreach (var c in rows)
+                {
+                    if (c.IgnoredBy != null) continue;
+                    if (c.Status == UpdateStatus.Disponible || c.Status == UpdateStatus.Pendiente || c.Status == UpdateStatus.Fallida ||
+                        c.Status == UpdateStatus.Instalando || c.Status == UpdateStatus.RequiereReinicio || c.Status == UpdateStatus.Ignorada) continue;
+                    string avail = LeadingVersion((c.AvailableVersion ?? "").Trim());
+                    if (avail.Length == 0 || VersionUtil.Parse(avail) == null || VersionUtil.IsNewer(offered, avail)) c.AvailableVersion = e.Offered.Trim();
+                    string why = Fmt.Truncate((e.Result ?? "").Trim(), 200);
+                    c.Status = UpdateStatus.Disponible;
+                    c.Recommended = false;
+                    c.Detail = "Falló el " + Fmt.Date(e.When) + " al actualizar a la " + e.Offered.Trim() + (why.Length > 0 ? " (" + why.TrimEnd('.') + ")" : "") +
+                               ". Sigue en «Disponibles» hasta que se actualice: la instalada todavía es la " + (c.InstalledVersion ?? "") + ". " + (c.Detail ?? "");
+                    kept++;
+                }
+            }
+            return kept;
+        }
+
         static string Hint(UpdateKind k)
         {
             switch (k)

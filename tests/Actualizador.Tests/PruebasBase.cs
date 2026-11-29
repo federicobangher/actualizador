@@ -406,6 +406,9 @@ namespace Actualizador.Tests
             Run("Logi Options+: desinstalación silenciosa documentada; si no hay, con la ventana del desinstalador", TestLogiOptions2048);
             Run("aprovisionado aunque Windows avise un error: se pregunta qué versión quedó (Outlook, Teams)", TestAprovisionadoAunqueAviseError2048);
             Run("versión 2.0.48", TestVersion2048);
+            // --- 2.0.49 (Pruebas2049.cs)
+            Run("lo que falló no sale de «Disponibles» hasta que se actualiza", TestFallidaSigueDisponible2049);
+            Run("versión 2.0.49", TestVersion2049);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

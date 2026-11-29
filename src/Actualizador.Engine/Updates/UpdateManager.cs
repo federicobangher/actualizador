@@ -304,7 +304,16 @@ namespace Actualizador.Updates
                 {
                     try
                     {
-                        var rg = RepeatGuard.Apply(all, UpdateHistory.Load(HistoryPath ?? UpdateHistory.DefaultPath, UpdateHistory.MaxEntries), DateTime.Now, DriverFollowUp.Rebooted);
+                        var hist = UpdateHistory.Load(HistoryPath ?? UpdateHistory.DefaultPath, UpdateHistory.MaxEntries);
+                        var rg = RepeatGuard.Apply(all, hist, DateTime.Now, DriverFollowUp.Rebooted);
+                        // 2.0.49: lo que falló y sigue sin actualizarse no sale de «Disponibles».
+                        int sigue = RepeatGuard.KeepFailedPending(all, hist, DateTime.Now, Environment.MachineName);
+                        if (sigue > 0)
+                        {
+                            notes.Add(Fmt.Plural(sigue, "actualización que falló antes sigue", "actualizaciones que fallaron antes siguen") + " en «Disponibles» aunque la fuente ya no " +
+                                      (sigue == 1 ? "la" : "las") + " ofrezca: la instalada todavía no llegó a la versión que se intentó (el motivo está en cada fila).");
+                            Log.Info("Historial: " + sigue + " que fallaron y siguen sin actualizarse vuelven a «Disponibles»");
+                        }
                         if (rg.Repeated + rg.Failing > 0)
                             notes.Add(Fmt.Plural(rg.Repeated + rg.Failing, "actualización ya se instaló o falló", "actualizaciones ya se instalaron o fallaron") +
                                       " antes con la misma versión y vuelve" + (rg.Repeated + rg.Failing == 1 ? "" : "n") + " a aparecer: no se marca" + (rg.Repeated + rg.Failing == 1 ? "" : "n") +

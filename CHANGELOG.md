@@ -1,5 +1,18 @@
 # Cambios
 
+## 2.0.49
+
+Usuario (28/11/2026, 21:01): «cuando algo da falla no tiene que salir de los disponibles; de la única forma que tiene que salir es cuando
+se actualiza, si no tiene que estar siempre».
+
+- **Lo que falló no sale de «Disponibles» hasta que se actualiza.** Hasta ahora sólo se cuidaba lo que la búsqueda siguiente dejaba «sin
+  verificar» o con error (2.0.41); si la fuente lo daba «Al día» (winget deja de ofrecerlo, una copia vieja que convive con otra, una
+  página que no se pudo leer), se iba a «Al día y sin verificar» con la versión vieja. Ahora, en cada búsqueda, con el historial de este
+  equipo: si lo último que pasó al actualizar un programa fue una falla y ninguna copia instalada llegó a la versión que se intentó, la
+  fila vuelve a «Disponibles» con esa versión y el motivo de la falla. Sale cuando la instalada llega a esa versión (por Actualizador, por
+  el propio programa o a mano), cuando se desinstala o si lo ignorás a propósito.
+- Pruebas nuevas (Pruebas2049.cs).
+
 ## 2.0.48
 
 Diagnósticos del usuario (28/11/2026, 20:16 y 20:23, equipo Pc1).
