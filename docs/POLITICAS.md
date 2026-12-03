@@ -26,6 +26,7 @@ Ver la política vigente: «Más › Ver la política de la empresa» o `Actuali
 | `permitirForzarControladores` | `PermitirForzarControladores` | bool / DWORD | sí | Instalar controladores que Windows sólo acepta forzados |
 | `permitirInstalarWinget` | `PermitirInstalarWinget` | bool / DWORD | sí | Instalar winget si falta |
 | `permitirInstaladoresConVentana` | `PermitirInstaladoresConVentana` | bool / DWORD | sí | Mostrar la ventana de los instaladores sin modo silencioso |
+| `permitirLimpiarRegistro` | `PermitirLimpiarRegistro` | bool / DWORD | sí | Limpiar del registro las entradas de versiones viejas de los programas y los paquetes viejos de controladores sin uso (2.0.53: Más › Limpiar el registro, la casilla de la confirmación y `limpiar-registro` en la consola) |
 | `exigirPuntoDeRestauracion` | `ExigirPuntoDeRestauracion` | bool / DWORD | no | Siempre crear un punto de restauración antes de instalar |
 | `exigirAdministrador` | `ExigirAdministrador` | bool / DWORD | no | Sólo se instala ejecutando como administrador |
 | `bloquearOpciones` | `BloquearOpciones` | bool / DWORD | no | El usuario no cambia fuentes ni catálogo en Opciones |

@@ -109,9 +109,13 @@ namespace Actualizador.App
             miNewVersion.Visible = false;
             // 2.0.33: siempre a mano, además de la búsqueda sola al abrir.
             var miCheckSelf = MenuItem("Buscar actualización de Actualizador…", null, delegate { CheckSelfUpdateNow(); });
+            // 2.0.53 (usuario, 03/12/2026): las entradas viejas que dejan las actualizaciones (programas y controladores).
+            var miCleanup = MenuItem("Limpiar el registro (versiones viejas)…", null, delegate { StartRegistryCleanup(); });
+            miCleanup.ToolTipText = "Borra del registro las entradas de versiones anteriores de los programas y los controladores viejos sin uso, " +
+                                    "para que de cada uno quede sólo la última versión. Antes muestra la lista y guarda una copia.";
             moreMenu.Items.AddRange(new ToolStripItem[]
             {
-                miHistory, miLog, miOptions, miElevate, new ToolStripSeparator(),
+                miHistory, miCleanup, miLog, miOptions, miElevate, new ToolStripSeparator(),
                 MenuItem("Exportar la lista en CSV (Excel)…", null, delegate { ExportUpdates(UpdateExportFormat.Csv); }),
                 MenuItem("Exportar la lista en JSON…", null, delegate { ExportUpdates(UpdateExportFormat.Json); }),
                 MenuItem("Guardar un diagnóstico de actualizaciones (.zip)…", null, delegate { ExportDiagnostic(); }),
@@ -132,6 +136,7 @@ namespace Actualizador.App
             {
                 miLog.Text = outerSplit.Panel2Collapsed ? "Ver registro" : "Ocultar registro";
                 miOptions.Enabled = !busy;
+                miCleanup.Enabled = !busy && Actualizador.Core.Security.Policy.Current.AllowRegistryCleanup;
             };
             btnMore.Click += delegate { moreMenu.Show(btnMore, new Point(btnMore.Width - moreMenu.Width, btnMore.Height + S(2)), ToolStripDropDownDirection.BelowRight); };
 

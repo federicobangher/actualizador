@@ -25,6 +25,8 @@ namespace Actualizador.Core.Security
             public const int UpdateSucceeded = 1101;
             public const int UpdateFailed = 1102;
             public const int InstallFinished = 1103;
+            /// <summary>2.0.53: terminó una limpieza del registro.</summary>
+            public const int RegistryCleaned = 1104;
             public const int PolicyBlocked = 1200;
             public const int PolicyLoaded = 1201;
             public const int PolicyRejected = 1202;

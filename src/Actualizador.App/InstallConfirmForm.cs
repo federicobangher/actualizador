@@ -15,15 +15,20 @@ namespace Actualizador.App
     /// </summary>
     sealed class InstallConfirmForm : Form
     {
-        readonly CheckBox chkClose = new CheckBox(), chkForce = new CheckBox(), chkRestore = new CheckBox(), chkInteractive = new CheckBox();
+        readonly CheckBox chkClose = new CheckBox(), chkForce = new CheckBox(), chkRestore = new CheckBox(), chkInteractive = new CheckBox(), chkRounds = new CheckBox(), chkClean = new CheckBox();
 
         public bool CloseRunning { get { return chkClose.Visible && chkClose.Checked; } }
         public bool ForceDrivers { get { return chkForce.Visible && chkForce.Checked; } }
         public bool RestorePoint { get { return chkRestore.Checked; } }
         public bool Interactive { get { return chkInteractive.Checked; } }
+        /// <summary>2.0.52: al terminar, buscar de nuevo e instalar lo que apareció recién («todo de una vez»).</summary>
+        public bool Rounds { get { return chkRounds.Checked; } }
+        /// <summary>2.0.53: al terminar, limpiar del registro las versiones viejas de lo que se actualizó.</summary>
+        public bool CleanRegistry { get { return chkClean.Enabled && chkClean.Checked; } }
 
         public InstallConfirmForm(Form owner, List<UpdateCandidate> selected, List<KeyValuePair<UpdateCandidate, List<RunningProcess>>> running,
-                                  List<UpdateCandidate> forced, int hidden, bool restore, bool admin, bool interactive, bool rounds)
+                                  List<UpdateCandidate> forced, int hidden, bool restore, bool admin, bool interactive, bool rounds,
+                                  bool clean, bool cleanAllowed)
         {
             float scale = 1f;
             try { using (var g = owner.CreateGraphics()) scale = g.DpiX / 96f; } catch { }
@@ -34,7 +39,7 @@ namespace Actualizador.App
             StartPosition = FormStartPosition.CenterParent;
             MinimizeBox = MaximizeBox = false;
             ShowInTaskbar = false;
-            ClientSize = new Size(S(620), S(520));
+            ClientSize = new Size(S(620), S(650));
 
             var layout = new FlowLayoutPanel();
             layout.Dock = DockStyle.Fill;
@@ -66,7 +71,6 @@ namespace Actualizador.App
 
             var notes = new StringBuilder();
             if (hidden > 0) notes.Append(Fmt.Plural(hidden, "elemento marcado queda", "elementos marcados quedan")).Append(" afuera porque el filtro lo oculta. ");
-            if (rounds) notes.Append("Al terminar se busca de nuevo y se instala lo recomendado que aparezca recién (hasta ").Append(UpdateManager.MaxExtraRounds).Append(" vueltas más). ");
             notes.Append("El equipo nunca se reinicia solo.");
             layout.Controls.Add(Note(notes.ToString(), w));
 
@@ -98,6 +102,21 @@ namespace Actualizador.App
             chkRestore.Checked = restore && admin;
             chkRestore.Enabled = admin;
             Section(layout, chkRestore, w, admin ? null : "Requiere ejecutar como administrador.");
+            // 2.0.52 (usuario, 01/12/2026: «tendría que hacer todo de una sola vez»): lo que aparece recién después de instalar (una
+            // dependencia, lo que destraba una actualización de Windows) se instala en la misma tanda. Lo que se ve ahora y no se marcó
+            // nunca se instala solo.
+            chkRounds.Text = "Todo de una vez: al terminar, buscar de nuevo e instalar lo que aparezca recién";
+            chkRounds.Checked = rounds;
+            Section(layout, chkRounds, w, "Hasta " + UpdateManager.MaxExtraRounds + " vueltas más, sólo con lo recomendado que no figura en esta lista (lo que dejaste sin marcar no se instala). " +
+                    "Así no hace falta volver a buscar y actualizar otra vez.");
+            // 2.0.53 (usuario, 03/12/2026: «que quede limpio el registro y con la versión última de cada programa y driver»).
+            chkClean.Text = "Limpiar el registro al terminar: quitar las versiones viejas de lo actualizado";
+            chkClean.Checked = clean && cleanAllowed;
+            chkClean.Enabled = cleanAllowed;
+            Section(layout, chkClean, w, cleanAllowed
+                ? "Sólo entradas sin nada detrás o que la versión nueva reemplazó, y controladores viejos que ningún dispositivo usa. De cada entrada se " +
+                  "guarda una copia (.reg) en la carpeta de datos (respaldos-registro). Para todo el equipo: Más › Limpiar el registro."
+                : "La política de la empresa no lo permite.");
             chkInteractive.Text = "Mostrar la ventana de cada instalador";
             chkInteractive.Checked = interactive;
             Section(layout, chkInteractive, w, "Dejala sin marcar: todo se instala en silencio, solo. Marcala sólo para reintentar uno que falló porque no se " +

@@ -54,11 +54,27 @@ con un `VendorPlan.Lead` y se instala con `VendorProvider.InstallSigned`, que ve
 
 `UpdateManager.Install` vuelve a consultar la política en cada fila (`PolicyRefusal`), crea el punto de restauración
 (obligatorio si la política lo exige), instala en orden winget → navegadores, fabricantes y páginas oficiales → controladores →
-Windows Update, y confirma cada resultado leyendo de nuevo la versión instalada. **Microsoft Store** (2.0.17) arranca después de
+Windows Update, y confirma cada resultado leyendo de nuevo la versión instalada. **2.0.52:** mientras winget instala uno, se bajan
+los instaladores de los siguientes (`WingetProvider.Prefetch.cs`, `winget download` en paralelo, hasta 3 adelante) y se dejan donde
+winget los reutiliza tras verificar su SHA-256; Windows Update instala juntas las actualizaciones comunes en una sola sesión
+(`WindowsUpdateProvider.BatchPlan`/`InstallTogether`), y de a una las acumulativas y las exclusivas. **Microsoft Store** (2.0.17) arranca después de
 winget y se mide en otro hilo mientras se instala lo demás: la Store descarga e instala por su cuenta, y se le pregunta por su cola
 para saber cuándo terminó (`StoreProvider.ShouldStopMeasuring`). Cada paso queda en el historial del usuario, en el registro de
 cambios y en el Visor de eventos. `InstallUntilDone` repite la búsqueda hasta 3 vueltas para lo que aparece recién
-después de instalar otra cosa.
+después de instalar otra cosa (en la ventana, con la casilla «Todo de una vez» de la confirmación, desde la 2.0.52).
+
+## Limpieza del registro (2.0.53)
+
+`RegistryCleanup` (Engine/Updates) agrupa las entradas de desinstalación por programa (`FamilyName`: el nombre sin versión ni
+arquitectura, más el editor sin «Inc.»…; `ArchTag` separa las que dicen arquitecturas distintas, como Visual C++ x86 y x64). De
+cada grupo queda la entrada **viva** más nueva; de las demás se borran las huérfanas (`StateOf`: desinstalador, carpeta e icono que
+no existen en un disco fijo presente, o un MSI que Windows Installer no conoce) y las que usan el mismo desinstalador que la nueva
+(`SharesUninstaller`); las que siguen instaladas sólo se avisan. Los controladores salen de `Get-WindowsDriver -Online` (o de
+`pnputil /enum-drivers` en cualquier idioma) y se agrupan por .inf original, proveedor y clase (los de pantalla, por proveedor:
+AMD cambia el nombre del .inf en cada versión); sobra lo más viejo que ningún dispositivo usa. `Clean` vuelve a comprobar cada
+entrada, la exporta con `reg export` y recién ahí la borra; los controladores, con `pnputil /delete-driver` sin forzar.
+`AfterInstall` limita la limpieza a lo que se acaba de actualizar: los programas que quedaron instalados y los grupos de los
+paquetes `oemNN.inf` que aparecieron en `%windir%\INF` durante la tanda. Ventana: `CleanupForm` y `MainForm.Cleanup.cs`.
 
 ## Decisiones
 

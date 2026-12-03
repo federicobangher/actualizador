@@ -3,6 +3,7 @@
 //   Actualizador.Cli buscar                      busca y muestra qué hay para actualizar
 //   Actualizador.Cli actualizar --tipos programas,controladores
 //   Actualizador.Cli politica | verificar-registro | historial | ignorar … | programar …
+//   Actualizador.Cli limpiar-registro [--simular]   entradas viejas de programas y controladores (2.0.53)
 //
 // Códigos de salida pensados para automatizar: 0 todo al día / todo instalado, 10 hay actualizaciones pendientes,
 // 3 alguna actualización falló, 4 cancelado, 5 bloqueado por la política, 1 argumentos inválidos, 2 error fatal.
@@ -21,7 +22,7 @@ namespace Actualizador.Cli
     {
         public const int ExitOk = 0, ExitArgs = 1, ExitFatal = 2, ExitUpdateErrors = 3, ExitCancelled = 4, ExitPolicy = 5, ExitPending = 10;
 
-        public enum Command { Buscar, Actualizar, Historial, Ignorar, DejarDeIgnorar, Ignorados, Programar, Politica, VerificarRegistro, Diagnostico, Version, Ayuda }
+        public enum Command { Buscar, Actualizar, Historial, Ignorar, DejarDeIgnorar, Ignorados, Programar, Politica, VerificarRegistro, Diagnostico, LimpiarRegistro, Version, Ayuda }
 
         public sealed class Args
         {
@@ -29,6 +30,8 @@ namespace Actualizador.Cli
             public readonly List<string> Values = new List<string>();
             public HashSet<string> Kinds;
             public bool Quiet, Betas, NoVendors, NoWingetSetup, OneRound, CloseRunning, NoRestorePoint, Interactive, IncludePages;
+            /// <summary>2.0.53: «actualizar --limpiar-registro» y «limpiar-registro --simular».</summary>
+            public bool CleanRegistry, Simulate;
             /// <summary>--json / --csv: ruta del archivo ("-" = la salida estándar); null si no se pidió.</summary>
             public string Json, Csv;
             public string Time, Day;
@@ -100,6 +103,7 @@ namespace Actualizador.Cli
                         return ExitOk;
                     case Command.Ignorar: case Command.DejarDeIgnorar: case Command.Ignorados: return ManageIgnored(a);
                     case Command.Programar: return Schedule(a);
+                    case Command.LimpiarRegistro: return CleanRegistryCommand(a);
                     default: return RunUpdates(a);
                 }
             }
@@ -151,6 +155,8 @@ namespace Actualizador.Cli
                     case "--sin-punto-restauracion": a.NoRestorePoint = true; break;
                     case "--interactivo": a.Interactive = true; break;
                     case "--incluir-paginas": a.IncludePages = true; break;
+                    case "--limpiar-registro": a.CleanRegistry = true; break;
+                    case "--simular": case "--dry-run": a.Simulate = true; break;
                     case "--json": a.Json = NonEmpty(next(false), "-"); break;
                     case "--csv":
                         a.Csv = next(true);
@@ -204,6 +210,7 @@ namespace Actualizador.Cli
                 case "politica": case "política": case "policy": c = Command.Politica; return true;
                 case "verificar-registro": case "verify-log": c = Command.VerificarRegistro; return true;
                 case "diagnostico": case "diagnóstico": case "diagnostic": c = Command.Diagnostico; return true;
+                case "limpiar-registro": case "clean-registry": c = Command.LimpiarRegistro; return true;
                 case "version": case "versión": c = Command.Version; return true;
                 case "ayuda": case "help": c = Command.Ayuda; return true;
             }
@@ -238,8 +245,15 @@ namespace Actualizador.Cli
                     break;
             }
             if (a.Values.Count > 0) { error = "Argumento de más: «" + a.Values[0] + "»."; return false; }
-            if (a.Command != Command.Actualizar && (a.Kinds != null || a.CloseRunning || a.NoRestorePoint || a.Interactive || a.OneRound || a.IncludePages))
-            { error = "--tipos, --cerrar-programas, --sin-punto-restauracion, --interactivo, --una-vuelta e --incluir-paginas son del comando «actualizar»."; return false; }
+            if (a.Command == Command.LimpiarRegistro)
+            {
+                if (a.Kinds != null || a.CloseRunning || a.Interactive || a.OneRound || a.IncludePages || a.CleanRegistry)
+                { error = "limpiar-registro acepta sólo --simular, --sin-punto-restauracion y --silencioso."; return false; }
+                return true;
+            }
+            if (a.Simulate) { error = "--simular es del comando «limpiar-registro»."; return false; }
+            if (a.Command != Command.Actualizar && (a.Kinds != null || a.CloseRunning || a.NoRestorePoint || a.Interactive || a.OneRound || a.IncludePages || a.CleanRegistry))
+            { error = "--tipos, --cerrar-programas, --sin-punto-restauracion, --interactivo, --una-vuelta, --incluir-paginas y --limpiar-registro son del comando «actualizar»."; return false; }
             return true;
         }
 
@@ -295,6 +309,7 @@ namespace Actualizador.Cli
                                                 " para todo el equipo y esta consola no es de administrador: sus instaladores MSI van a fallar.");
                 }
                 manager.RepeatUntilDone = !a.OneRound;
+                HashSet<string> infsBefore = a.CleanRegistry ? RegistryCleanup.PublishedInfs() : null;
                 var tried = manager.InstallUntilDone(ctx, report, selected, !a.NoRestorePoint || policy.RequireRestorePoint, delegate(UpdateCandidate c)
                 {
                     if (!a.Quiet && c.Status != UpdateStatus.Pendiente)
@@ -305,6 +320,11 @@ namespace Actualizador.Cli
                 });
                 var tally = InstallTally.Of(tried);
                 Console.WriteLine(tally.Text());
+                if (a.CleanRegistry && !ctx.CancelRequested)
+                {
+                    var outcome = RegistryCleanup.AfterInstall(ctx, tried, infsBefore);
+                    if (outcome != null) Console.WriteLine("Registro: " + outcome.Text() + (outcome.BackupFolder.Length > 0 ? " Copia en " + outcome.BackupFolder : ""));
+                }
                 if (tally.Failed > 0) exit = ExitUpdateErrors;
                 if (ctx.CancelRequested) exit = ExitCancelled;
             }
@@ -315,6 +335,29 @@ namespace Actualizador.Cli
             if (!WriteExports(a, snapshot, ctx.Os)) exit = exit == ExitOk ? ExitFatal : exit;
             if (a.Command == Command.Buscar && exit == ExitOk && UpdateGroups.Count(snapshot).ToUpdate > 0) exit = ExitPending;
             return exit;
+        }
+
+        // ================================================================== Limpieza del registro (2.0.53)
+        static int CleanRegistryCommand(Args a)
+        {
+            var policy = Policy.Current;
+            if (!policy.AllowRegistryCleanup && !a.Simulate) { Console.Error.WriteLine("La política de la empresa no permite limpiar el registro."); return ExitPolicy; }
+            var ctx = UpdateContext.Create(new UpdateOptions());
+            if (!a.Quiet) ctx.Progress += delegate(string m) { Console.Error.WriteLine("  " + m); };
+            if (!ctx.IsAdmin) Console.Error.WriteLine("AVISO: sin privilegios de administrador sólo se revisan los programas de esta cuenta y no los controladores.");
+            var scan = RegistryCleanup.Analyze(ctx, true, true);
+            foreach (string n in scan.Notes) Console.Error.WriteLine("Nota: " + n);
+            if (scan.Items.Count == 0) { Console.WriteLine("El registro está limpio: no quedaron entradas de versiones viejas."); return ExitOk; }
+            foreach (var it in scan.Items)
+                Console.WriteLine((it.CanDelete ? "  [se borra] " : "  [no se toca] ") + it.KindText + ": " + it.Name + " " + it.OldVersion + " (queda la " + it.KeepVersion + ")" +
+                                  Environment.NewLine + "      " + it.Where + Environment.NewLine + "      " + it.Reason);
+            if (a.Simulate) { Console.WriteLine("Simulación: no se borró nada (" + Fmt.Plural(scan.Deletable, "entrada para limpiar", "entradas para limpiar") + ")."); return scan.Deletable > 0 ? ExitPending : ExitOk; }
+            var outcome = RegistryCleanup.Clean(ctx, scan.Items, !a.NoRestorePoint, delegate(CleanupItem it)
+            {
+                if (!a.Quiet) Console.Error.WriteLine("  " + (it.Done ? "[borrada] " : it.Failed ? "[error] " : "[sin tocar] ") + it.Name + " " + it.OldVersion + " — " + it.Result);
+            });
+            Console.WriteLine(outcome.Text() + (outcome.BackupFolder.Length > 0 ? " Copia en " + outcome.BackupFolder : ""));
+            return outcome.Failed > 0 ? ExitUpdateErrors : ExitOk;
         }
 
         static int SaveDiagnostic(Args a, UpdateSession report, List<UpdateCandidate> updates, UpdateContext ctx)
@@ -478,6 +521,9 @@ Comandos
   politica               Muestra la política de la empresa vigente (GPO o politica.json).
   verificar-registro     Verifica la integridad (HMAC) del registro de cambios.
   diagnostico [ruta]     Guarda un .zip con la última búsqueda y los registros (para soporte).
+  limpiar-registro       Borra del registro las entradas de versiones viejas de los programas y los
+                         controladores viejos sin uso (de cada uno queda la última). Guarda una copia .reg.
+                         --simular: sólo muestra la lista.
   version | ayuda
 
 Opciones de buscar y actualizar
@@ -495,6 +541,7 @@ Opciones de actualizar
   --interactivo          Muestra la ventana de los instaladores que no tienen modo silencioso.
   --una-vuelta           No volver a buscar después de instalar.
   --incluir-paginas      También abre la página de descarga de lo que no se instala solo.
+  --limpiar-registro     Al terminar, limpia del registro las versiones viejas de lo que se actualizó.
 
 Códigos de salida
   0 todo al día / todo instalado   10 hay actualizaciones pendientes (buscar)
@@ -504,7 +551,8 @@ Códigos de salida
 Ejemplos
   Actualizador.Cli buscar --json C:\Inventario\
   Actualizador.Cli actualizar --tipos programas --cerrar-programas
-  Actualizador.Cli programar semanal --dia viernes --hora 12:30");
+  Actualizador.Cli programar semanal --dia viernes --hora 12:30
+  Actualizador.Cli limpiar-registro --simular");
         }
     }
 }

@@ -421,6 +421,32 @@ namespace Actualizador.Tests
             Run("Logi Options+: se espera la instalación que sigue en segundo plano y a una anterior", TestEsperaInstalacionEnSegundoPlano2051);
             Run("Logi Options+: se guarda el registro de su instalador para el diagnóstico", TestRegistroDelInstaladorDeLogi2051);
             Run("versión 2.0.51", TestVersion2051);
+            // --- 2.0.52 (Pruebas2052.cs)
+            Run("AIMP: la página de descargas de hoy (5.40.2731 estable, 6.00 RC)", TestPaginaAimpActual2052);
+            Run("AIMP: si aimp.ru no responde, se reintenta en la misma búsqueda (y con la dirección sin www)", TestAimpSeReintenta2052);
+            Run("sin la página oficial, lo que winget da «Al día» queda sin verificar", TestSinPaginaOficialNoEsAlDia2052);
+            Run("servidores que no responden: espera corta recién después de dos días", TestServidoresLentosPorDias2052);
+            Run("qué fallas de la red son pasajeras", TestFallaPasajera2052);
+            Run("páginas oficiales: la que no respondió se lee de nuevo en la misma búsqueda", TestPaginasOficialesSeReintentan2052);
+            Run("winget avisa que un origen falló (castellano, inglés, portugués)", TestOrigenQueFalla2052);
+            Run("winget: catálogo al día antes de comparar, y se repite si un origen falló", TestCatalogoDeWingetAlDia2052);
+            Run("descarga anticipada: dónde la busca winget y qué se baja", TestDescargaAnticipadaReglas2052);
+            Run("descarga anticipada: mientras se instala uno se bajan los siguientes", TestDescargaAnticipadaTanda2052);
+            Run("Windows Update: las comunes se instalan juntas (y de a una si falla)", TestWindowsUpdateJuntas2052);
+            Run("todo de una vez: casilla en la confirmación, sólo con lo nuevo", TestTodoDeUnaVez2052);
+            Run("versión 2.0.52", TestVersion2052);
+            // --- 2.0.53 (Pruebas2053.cs)
+            Run("limpieza del registro: el nombre del programa sin versión ni arquitectura", TestNombreSinVersion2053);
+            Run("limpieza del registro: sólo claves de desinstalación y paquetes oemNN.inf", TestClavesQueSePuedenTocar2053);
+            Run("limpieza del registro: qué hay detrás de cada entrada (archivos, MSI, unidades)", TestQueHayDetras2053);
+            Run("limpieza del registro: entradas viejas de programas (huérfanas, mismo desinstalador, copias instaladas)", TestProgramasQueSobran2053);
+            Run("limpieza del registro: controladores viejos sin uso (AMD, repetidos, en uso, arranque, impresoras)", TestControladoresQueSobran2053);
+            Run("limpieza del registro: lista de controladores (Get-WindowsDriver y pnputil en inglés y castellano)", TestListaDeControladores2053);
+            Run("limpieza del registro: al terminar, sólo lo que se actualizó", TestSoloLoActualizado2053);
+            Run("limpieza del registro: respaldo .reg antes de borrar, sin forzar, auditoría y política", TestBorrarConRespaldo2053);
+            Run("limpieza del registro: después de instalar y en todo el equipo", TestLimpiezaAlTerminar2053);
+            Run("limpieza del registro: ventana, confirmación y consola", TestLimpiezaEnLaVentanaYLaConsola2053);
+            Run("versión 2.0.53", TestVersion2053);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

@@ -1,5 +1,103 @@
 # Cambios
 
+## 2.0.53
+
+Pedido del usuario (03/12/2026): «que tenga una opción de limpieza del registro de todos los programas y drivers que actualice, así
+queda limpio el registro y con la versión última de cada programa y driver».
+
+- **Limpiar el registro al terminar** (casilla nueva en la confirmación de «Actualizar», marcada de fábrica, se recuerda): cuando
+  termina la tanda, se borran las entradas que dejaron las versiones anteriores de los programas que se actualizaron bien y los
+  paquetes viejos de los controladores que entraron en esa tanda. El resultado queda en el resumen de arriba («Registro: se
+  limpiaron 3 entradas viejas. Copia en …»).
+- **Más › Limpiar el registro (versiones viejas)…**: lo mismo para todo el equipo (también lo que se actualizó solo o con otro
+  programa). Muestra la lista antes: qué se borra, qué versión queda y por qué; lo marcado se borra, con punto de restauración si
+  se elige.
+- **Consola:** `Actualizador.Cli limpiar-registro [--simular]` y `Actualizador.Cli actualizar --limpiar-registro`.
+
+Qué se considera «sobrante» (y nada más):
+
+- **Programas:** de cada programa (mismo nombre sin la versión ni la arquitectura, mismo editor) queda la entrada de la versión
+  más nueva que está instalada de verdad. De las de versiones anteriores se borran las que no tienen nada detrás (su desinstalador,
+  su carpeta y su icono ya no existen, o Windows Installer ya no conoce el producto MSI) y las que usan el mismo desinstalador que
+  la versión nueva (la actualización se instaló encima: ejecutar ese desinstalador borraría la versión nueva). Una copia vieja que
+  sigue instalada con lo suyo (Kingston SSD Manager 1.1.2.6 junto a la 1.5.6.5, Python 3.11 junto a la 3.12) **no se borra**: se
+  avisa para desinstalarla desde Configuración › Aplicaciones si ya no se usa. Visual C++ x86 y x64 no se mezclan. Nada en un
+  pendrive o unidad de red (no se puede saber si falta).
+- **Controladores:** paquetes del almacén de Windows (oemNN.inf) de una versión anterior —o repetidos de la misma— que ningún
+  dispositivo usa. Los de pantalla de AMD, que cambian el nombre del .inf en cada versión, se reconocen por el proveedor. Nunca los
+  que vienen con Windows, los necesarios para arrancar ni los de impresoras. Se quitan con pnputil **sin forzar**: si un
+  dispositivo lo usa, Windows se niega y queda. Después ya no se puede «Revertir al controlador anterior» a esa versión.
+
+Seguridad:
+
+- Sólo claves `…\CurrentVersion\Uninstall\<clave>` (HKLM, HKCU o de una cuenta en HKU); nunca otra parte del registro.
+- Justo antes de borrar se relee cada entrada y se vuelve a comprobar todo (si cambió, no se toca). Se guarda una copia con
+  `reg export` en la carpeta de datos (`respaldos-registro\<fecha>`, con un LEEME): doble clic en el .reg la vuelve a poner. Sin
+  copia, no se borra.
+- Política nueva `permitirLimpiarRegistro` / `PermitirLimpiarRegistro` (de fábrica, sí). Cada elemento va al registro de cambios
+  y el resumen al Visor de eventos (evento 1104).
+
+- Pruebas nuevas (Pruebas2053.cs). La prueba de la 2.0.52 que buscaba la llamada a la confirmación se ajustó a los dos argumentos
+  nuevos.
+
+**No probado en Windows:** se compiló y pasó las pruebas en Linux, con el registro, Windows Installer, `reg export`, pnputil y
+`Get-WindowsDriver` simulados. Recomendado la primera vez: «Más › Limpiar el registro…» para revisar la lista antes de borrar.
+
+## 2.0.52
+
+Pedido del usuario (01/12/2026, con la captura de AIMP 5.40.2714 —el propio buscador de AIMP fallaba con «12045 … certificate issue»—):
+«varias veces no me detectó ese programa y sí hay actualizaciones; siempre hay que hacer 2 veces la búsqueda porque no reconoce todo la
+primera vez; tendría que hacer todo de una sola vez; optimizá las instalaciones: con 40 actualizaciones pendientes tardó casi 2 horas».
+
+Que la primera búsqueda encuentre todo:
+
+- **winget comparaba con un catálogo viejo.** winget actualiza su catálogo solo, en medio de la consulta, cuando tiene más de 5 minutos;
+  si esa actualización falla (la red ocupada al empezar, un corte) sólo avisa («Error al intentar actualizar el origen: winget») y compara
+  igual con el viejo: faltaban las versiones nuevas, que aparecían en la búsqueda siguiente. Además «winget list» y «winget upgrade»
+  corren a la vez y las dos intentaban actualizarlo. Ahora se actualiza UNA vez antes de comparar (`winget source update`, con un
+  reintento; no se repite dentro de los 10 minutos), y si igual winget avisa que un origen falló (en castellano, inglés o portugués),
+  se actualiza y se repite la consulta. Si ni así, la búsqueda lo dice en sus detalles.
+- **Fabricantes: lo que falló por la red se reintenta en la misma búsqueda.** Si la página de un fabricante no respondió a tiempo o se
+  cortó, al terminar con los demás se consulta una vez más. Lo que falló por otra cosa (certificado, la página cambió) no se repite.
+- **Páginas oficiales: lo mismo.** La que no respondió o se cortó, y la que no se llegó a leer porque se venció el plazo de la etapa, se
+  leen de nuevo al final (con lo que queda del plazo y hasta 60 s más).
+- **Servidores que no responden (2.0.47):** con UNA búsqueda sin respuesta quedaban 7 días con una sola consulta de 5 s, y un servidor
+  lejano (aimp.ru) fallaba así una y otra vez. Ahora la espera corta empieza recién cuando no respondió en búsquedas de 2 días distintos,
+  y nunca para la fuente oficial de un fabricante del catálogo.
+
+AIMP:
+
+- Se lee también de la misma página sin «www» (aimp.ru), por si www.aimp.ru no responde. Comprobado con la página de hoy: estable
+  5.40.2731 (12/11/2026) con su SHA-256; la 6.00.3098 RC 1 no se ofrece.
+- **Sin la página oficial ya no figura «Al día».** Si no se pudo leer la página de un fabricante, quedaba lo que dice winget, que puede ir
+  atrasado: AIMP figuraba al día. Ahora esa fila queda «sin verificar» con el motivo («No se pudo leer la página oficial de AIMP
+  (aimp.ru): … winget la da al día, pero su catálogo puede ir atrasado»). Lo que winget ofrece para actualizar sigue igual.
+
+Instalaciones más rápidas:
+
+- **winget: mientras se instala un programa, se bajan los siguientes.** Antes era bajar, instalar, bajar, instalar… Ahora, con
+  `winget download` de la misma versión, 2 a la vez (1 en modo liviano) y hasta 3 adelante. Cada instalador se deja donde winget busca
+  una descarga anterior (%TEMP%\WinGet\<Id>.<Versión>\<sha256>): winget calcula su SHA-256 y lo compara con su catálogo antes de
+  usarlo (si no coincide, lo baja él). Si la descarga anticipada falla, winget lo baja en su turno, como antes. Lo que no se usó se borra
+  al terminar. No se aplica a la Store, a lo aprovisionado para todos, a Roblox ni a App Installer.
+- **Windows Update: las comunes, juntas.** Controladores, definiciones, .NET, la herramienta de software malintencionado… se descargan
+  e instalan en una sola sesión de Windows Update (como Configuración › Windows Update), con el resultado de cada una en su fila. Las
+  acumulativas (la más nueva primero) y las que Windows pide instalar solas siguen de a una. Si la tanda conjunta falla, de a una.
+
+Todo de una vez:
+
+- **Casilla «Todo de una vez» en la confirmación** (marcada de fábrica, se recuerda): al terminar se busca de nuevo y se instala lo
+  recomendado que apareció RECIÉN (una dependencia, lo que destraba una actualización de Windows), hasta 3 vueltas. Lo que estaba en la
+  lista y dejaste sin marcar nunca se instala solo (se mantiene lo de la 2.0.8). Las vueltas sólo vuelven a consultar las fuentes donde
+  se instaló algo (2.0.25).
+
+- Pruebas nuevas (Pruebas2052.cs). La prueba de la 2.0.8 que exigía que la ventana no repitiera vueltas ahora exige la casilla.
+
+**No probado en Windows:** se compiló y pasó las pruebas en Linux, con winget, Windows Update y la red simulados. La reutilización de la
+descarga por winget está tomada de su código fuente (DownloadFlow.cpp, «CheckForExistingInstaller»); si en algún equipo winget no la
+reutilizara, lo baja de nuevo y no se pierde nada salvo el tiempo ahorrado. El registro dice «winget usó la descarga anticipada» o «volvió
+a bajar el instalador» en cada programa.
+
 ## 2.0.51
 
 Diagnóstico del usuario (28/11/2026, 21:58, Pc1, con la 2.0.50): «seguimos con lo mismo» con Logi Options+.

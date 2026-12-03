@@ -45,7 +45,10 @@ namespace Actualizador.Tests
 
             // --- Instala sólo lo marcado
             string ops = Leer(raiz, app + "MainForm.Operations.cs");
-            Check(ops.Contains("updateManager.RepeatUntilDone = false;"), "la ventana no vuelve a buscar e instalar sola lo que no se marcó");
+            // 2.0.52 (pedido del usuario: «tendría que hacer todo de una sola vez»): vuelve «todo de una vez» como casilla de la confirmación,
+            // pero sólo con lo que aparece RECIÉN después de instalar; lo que estaba en la lista y no se marcó sigue sin instalarse solo.
+            Check(ops.Contains("updateManager.RepeatUntilDone = allAtOnce;") && ops.Contains("allAtOnce = dlg.Rounds;"),
+                  "la ventana vuelve a buscar sólo si la casilla «Todo de una vez» está marcada");
             Check(!ops.Contains("StartMainAction") && !ops.Contains("MarkAll(true)"), "«Actualizar» no marca nada por su cuenta");
             Check(ops.Contains("var selected = Marked();"), "«Actualizar» instala lo marcado");
             Check(Regex.IsMatch(ops, @"foreach \(var u in SnapshotUpdates\(\)\) u\.Selected = false;"), "al terminar queda todo desmarcado");

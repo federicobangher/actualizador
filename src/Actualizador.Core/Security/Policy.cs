@@ -45,6 +45,8 @@ namespace Actualizador.Core.Security
         public bool AllowForcedDrivers = true;
         public bool AllowInstallWinget = true;
         public bool AllowInteractiveInstallers = true;
+        /// <summary>2.0.53: limpiar del registro las entradas viejas de programas y los paquetes viejos de controladores.</summary>
+        public bool AllowRegistryCleanup = true;
         public bool RequireRestorePoint;
         public bool RequireAdministrator;
         /// <summary>El usuario no puede apagar fuentes ni cambiar el catálogo de fuentes desde Opciones.</summary>
@@ -59,7 +61,7 @@ namespace Actualizador.Core.Security
             get
             {
                 return DisabledSources.Count == 0 && Blocked.Count == 0 && AllowedPublishers.Count == 0 && AllowOpenPages && AllowUnsignedSiteInstallers && AllowForcedDrivers &&
-                       AllowInstallWinget && AllowInteractiveInstallers && !RequireRestorePoint && !RequireAdministrator && !LockSettings &&
+                       AllowInstallWinget && AllowInteractiveInstallers && AllowRegistryCleanup && !RequireRestorePoint && !RequireAdministrator && !LockSettings &&
                        string.IsNullOrEmpty(SourcesCatalogUrl);
             }
         }
@@ -168,6 +170,7 @@ namespace Actualizador.Core.Security
             AllowForcedDrivers = Bool(root, "permitirForzarControladores", AllowForcedDrivers);
             AllowInstallWinget = Bool(root, "permitirInstalarWinget", AllowInstallWinget);
             AllowInteractiveInstallers = Bool(root, "permitirInstaladoresConVentana", AllowInteractiveInstallers);
+            AllowRegistryCleanup = Bool(root, "permitirLimpiarRegistro", AllowRegistryCleanup);
             RequireRestorePoint = Bool(root, "exigirPuntoDeRestauracion", RequireRestorePoint);
             RequireAdministrator = Bool(root, "exigirAdministrador", RequireAdministrator);
             LockSettings = Bool(root, "bloquearOpciones", LockSettings);
@@ -227,6 +230,7 @@ namespace Actualizador.Core.Security
                 any |= RegBool(get, "PermitirForzarControladores", ref AllowForcedDrivers);
                 any |= RegBool(get, "PermitirInstalarWinget", ref AllowInstallWinget);
                 any |= RegBool(get, "PermitirInstaladoresConVentana", ref AllowInteractiveInstallers);
+                any |= RegBool(get, "PermitirLimpiarRegistro", ref AllowRegistryCleanup);
                 any |= RegBool(get, "ExigirPuntoDeRestauracion", ref RequireRestorePoint);
                 any |= RegBool(get, "ExigirAdministrador", ref RequireAdministrator);
                 any |= RegBool(get, "BloquearOpciones", ref LockSettings);
@@ -294,6 +298,7 @@ namespace Actualizador.Core.Security
             if (!AllowForcedDrivers) parts.Add("sin controladores forzados");
             if (!AllowInstallWinget) parts.Add("sin instalar winget");
             if (!AllowInteractiveInstallers) parts.Add("sin instaladores con ventana");
+            if (!AllowRegistryCleanup) parts.Add("sin limpieza del registro");
             if (RequireRestorePoint) parts.Add("punto de restauración obligatorio");
             if (RequireAdministrator) parts.Add("sólo administradores instalan");
             if (LockSettings) parts.Add("opciones bloqueadas");

@@ -17,12 +17,19 @@ versión real del archivo después de instalar.
 
 **Ventana** (`Actualizador.exe`, siempre como administrador): no busca nada al abrir. «Buscar actualizaciones» (F5) compara todo;
 después se marca lo que se quiere («Marcar todo» / «Desmarcar todo», o una por una) y «Actualizar» instala **sólo lo marcado**.
-Dos listas: «Disponibles» (lo recomendado y, en azul, lo opcional) y «Al día y sin verificar». Tema claro u oscuro (o según
+Dos listas: «Disponibles» (lo recomendado y, en violeta, lo opcional) y «Al día y sin verificar». Tema claro u oscuro (o según
 Windows). Historial (Ctrl+H), registro paso a paso, opciones, diagnóstico para soporte y exportación a CSV/JSON en «Más».
 
 Lo que no está en ningún catálogo también se intenta comparar: los juegos de Steam (según Steam), los componentes de Windows
 (van con Windows Update) y **tus propios programas**, si en Opciones › «Tus programas» indicás la carpeta donde dejás sus
 versiones nuevas («RelojMonitor_1.9.0.7z»).
+
+**Limpieza del registro** (2.0.53): las actualizaciones suelen dejar en «Aplicaciones instaladas» la entrada de la versión
+anterior, y en el almacén de controladores los paquetes viejos. La casilla «Limpiar el registro al terminar» de la confirmación
+(marcada de fábrica) borra lo que dejó lo que se acaba de actualizar; «Más › Limpiar el registro (versiones viejas)…» revisa todo
+el equipo y muestra la lista antes de borrar. Así de cada programa y controlador queda sólo la última versión. Se borran sólo
+entradas sin nada detrás o que la versión nueva reemplazó (con copia `.reg` en `respaldos-registro`, doble clic para volver a
+ponerla) y controladores viejos que ningún dispositivo usa; lo que sigue instalado de verdad sólo se avisa.
 
 **Consola** (`Actualizador.Cli.exe`):
 
@@ -31,6 +38,8 @@ Actualizador.Cli buscar --json C:\Inventario\
 Actualizador.Cli actualizar --tipos programas,controladores --cerrar-programas
 Actualizador.Cli politica
 Actualizador.Cli verificar-registro
+Actualizador.Cli limpiar-registro --simular        # muestra qué sobra; sin --simular, lo borra (con copia .reg)
+Actualizador.Cli actualizar --limpiar-registro
 Actualizador.Cli ayuda
 ```
 
@@ -57,7 +66,7 @@ Con el código fuente, `Instalar.cmd` en un equipo sin el SDK baja esa misma ver
 ```
 powershell -ExecutionPolicy Bypass -File build\Build.ps1         # compila y corre las pruebas
 powershell -ExecutionPolicy Bypass -File build\Publish.ps1       # publish\Actualizador (con .NET adentro)
-powershell -ExecutionPolicy Bypass -File build\Empaquetar.ps1    # dist\Actualizador-2.0.51.7z para los equipos (.zip sin 7-Zip)
+powershell -ExecutionPolicy Bypass -File build\Empaquetar.ps1    # dist\Actualizador-2.0.53.7z para los equipos (.zip sin 7-Zip)
 Instalar.cmd                                                     # publica (si hace falta) e instala en este equipo
 Instalar.cmd /quitar                                             # desinstala (también: Configuración › Aplicaciones, o Más › Desinstalar)
 Publicar.cmd                                                     # publica esta versión en GitHub: los equipos se actualizan solos
@@ -81,7 +90,7 @@ Firma de código con un certificado comercial (Authenticode): `build\Publish.ps1
 Además de la que se instala, una que **no se instala**: para llevar en un pendrive y usar equipo por equipo.
 
 ```
-Portable.cmd                                                     # dist\Actualizador-2.0.51-portable.7z (o .zip sin 7-Zip)
+Portable.cmd                                                     # dist\Actualizador-2.0.53-portable.7z (o .zip sin 7-Zip)
 powershell -ExecutionPolicy Bypass -File build\EmpaquetarPortable.ps1 -CertificadoHuella <huella>   # firmada
 ```
 

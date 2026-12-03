@@ -197,15 +197,20 @@ namespace Actualizador.App
             catch (Exception ex) { Log.Warn("Programas abiertos: " + ex.Message); }
             finally { Cursor.Current = previous; }
             var forzables = UpdateManager.NeedingForce(selected);
-            bool closeRunning, restore, interactive, force;
-            using (var dlg = new InstallConfirmForm(this, selected, running, forzables, ocultas, settings.RestorePoint, isAdmin, false, false))
+            bool closeRunning, restore, interactive, force, allAtOnce, cleanAfter;
+            using (var dlg = new InstallConfirmForm(this, selected, running, forzables, ocultas, settings.RestorePoint, isAdmin, false, settings.AllAtOnce,
+                                                    settings.CleanRegistry, Policy.Current.AllowRegistryCleanup))
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 closeRunning = dlg.CloseRunning;
                 restore = dlg.RestorePoint;
                 interactive = dlg.Interactive;
                 force = dlg.ForceDrivers;
+                allAtOnce = dlg.Rounds;
+                cleanAfter = dlg.CleanRegistry;
             }
+            if (allAtOnce != settings.AllAtOnce) { settings.AllAtOnce = allAtOnce; settings.Save(); }
+            if (cleanAfter != settings.CleanRegistry && Policy.Current.AllowRegistryCleanup) { settings.CleanRegistry = cleanAfter; settings.Save(); }
             if (demo) { lblStatus.Text = "Modo demostración: no se instala nada."; return; }
             // La política de la empresa manda sobre lo elegido (el motor también lo controla).
             var policy = Policy.Current;
@@ -232,9 +237,10 @@ namespace Actualizador.App
             if (restore != settings.RestorePoint && isAdmin && !policy.RequireRestorePoint) { settings.RestorePoint = restore; settings.Save(); }
             updateManager.CloseRunning = closeRunning;
             updateManager.Interactive = interactive;
-            // 2.0.8: sólo lo marcado. Antes, al terminar, volvía a buscar e instalaba solo lo recomendado que apareciera
-            // («todo de una vez»): se instalaban cosas que no se habían elegido. La consola lo sigue haciendo («actualizar», salvo --una-vuelta).
-            updateManager.RepeatUntilDone = false;
+            // 2.0.8: sólo lo marcado (antes «todo de una vez» instalaba también lo que no se había elegido). 2.0.52 (usuario, 01/12/2026: «tendría
+            // que hacer todo de una sola vez»): vuelve como casilla de la confirmación, marcada de fábrica, y sólo con lo que aparece RECIÉN
+            // después de instalar: lo que estaba en la lista y no se marcó nunca se instala solo (UpdateManager.NextRound).
+            updateManager.RepeatUntilDone = allAtOnce;
             installing = true;
             installSummary = null;
             SetBusy(true, ctx, "Instalando actualizaciones…");
@@ -243,12 +249,25 @@ namespace Actualizador.App
             // Todo lo que se intentó en todas las vueltas, para el resumen final.
             var attemptedAll = new List<UpdateCandidate>(selected);
             int rounds = 1;
+            // 2.0.53: los paquetes de controladores que hay ANTES de instalar: al terminar, los que aparecieron son los actualizados.
+            HashSet<string> infsBefore = cleanAfter ? RegistryCleanup.PublishedInfs() : null;
+            string cleanupText = null;
             RunBackground("instalacion", delegate
             {
                 var done = updateManager.InstallUntilDone(ctx, target, selected, restore,
                     delegate(UpdateCandidate c) { UiInvoke(delegate { RefreshUpdateRow(c); }); },
                     delegate(int n) { rounds = n + 1; UiInvoke(delegate { ShowUpdates(); }); });
                 lock (attemptedAll) { attemptedAll.Clear(); attemptedAll.AddRange(done); }
+                if (cleanAfter && !ctx.CancelRequested)
+                {
+                    try
+                    {
+                        var outcome = RegistryCleanup.AfterInstall(ctx, done, infsBefore);
+                        if (outcome != null && outcome.Deleted + outcome.Failed > 0)
+                            cleanupText = "Registro: " + outcome.Text() + (outcome.BackupFolder.Length > 0 ? " Copia en " + outcome.BackupFolder + "." : "");
+                    }
+                    catch (Exception ex) { Log.Warn("Limpieza del registro después de instalar: " + ex.Message); cleanupText = "Registro: no se pudo limpiar (" + ex.Message + ")."; }
+                }
             }, delegate(Exception err)
             {
                 installing = false;
@@ -259,7 +278,7 @@ namespace Actualizador.App
                 // Lo instalado queda desmarcado: nada se vuelve a instalar sin marcarlo de nuevo.
                 foreach (var u in SnapshotUpdates()) u.Selected = false;
                 // El resultado queda arriba de la lista, sin otro cuadro que cerrar.
-                installSummary = InstallSummaryText(intentadas, rounds, ctx.CancelRequested);
+                installSummary = InstallSummaryText(intentadas, rounds, ctx.CancelRequested) + (cleanupText != null ? "\n" + cleanupText : "");
                 lblStatus.Text = installSummary.Replace("\n", " ");
                 ShowUpdates();
                 var tally = InstallTally.Of(intentadas);

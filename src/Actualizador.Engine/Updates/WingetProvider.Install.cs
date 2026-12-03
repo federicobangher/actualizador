@@ -87,11 +87,17 @@ namespace Actualizador.Updates
         {
             string native = ctx.Os != null ? ctx.Os.NativeArchitecture : "";
             bool interactiveAsked = Interactive;
+            var ordered = InstallOrder(items);
+            // 2.0.52: mientras se instala uno, se bajan los instaladores de los siguientes (WingetProvider.Prefetch.cs).
+            Prefetcher prefetch = null;
+            try { prefetch = Prefetcher.Start(this, ctx, ordered, native); }
+            catch (Exception ex) { Log.Warn("winget: descarga anticipada: " + ex.Message); }
             try
             {
-                foreach (var c in InstallOrder(items))
+                foreach (var c in ordered)
                 {
                     Interactive = interactiveAsked;
+                    if (prefetch != null) prefetch.Reached(c);
                     if (ctx.CancelRequested) { c.Status = UpdateStatus.Pendiente; c.Result = "Cancelada antes de empezar"; changed(c); continue; }
                     var w = c.ProviderTag as WingetRow;
                     if (w == null || w.IdTruncated) { c.Status = UpdateStatus.Fallida; c.Result = "Identificador no utilizable"; changed(c); continue; }
@@ -156,7 +162,10 @@ namespace Actualizador.Updates
                     string baseArgs = UpgradeArgs(w, "upgrade", pinned);
                     string args = baseArgs + (archArg != null ? " --architecture " + archArg : "");
                     var last = new StringBuilder();
+                    // Si su instalador se está bajando por adelantado, se espera a que termine (winget lo usa en vez de bajarlo de nuevo).
+                    if (prefetch != null) { prefetch.WaitFor(c, changed); c.Result = windowOnly != null ? "Completá la instalación en la ventana de su instalador" : ""; changed(c); }
                     ProcResult r = RunUpgrade(args, last, guard);
+                    if (prefetch != null) prefetch.Finished(c, r.Out);
                     int attempts = 1;
                     string directNote = null;
                     uint code = unchecked((uint)r.ExitCode);
@@ -350,7 +359,11 @@ namespace Actualizador.Updates
                     changed(c);
                 }
             }
-            finally { Interactive = interactiveAsked; }
+            finally
+            {
+                Interactive = interactiveAsked;
+                if (prefetch != null) { try { prefetch.Stop(); } catch (Exception ex) { Log.Warn("winget: fin de las descargas anticipadas: " + ex.Message); } }
+            }
         }
 
         /// <summary>

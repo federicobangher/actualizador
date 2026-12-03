@@ -24,6 +24,9 @@ atacante —o un error— no pueda aprovecharlo.
 | Sin firma desde GitHub (2.0.14) | Sólo si el repositorio sale del manifiesto de winget, el instalador no tiene ninguna firma, lo instalado tampoco (comprobado), el SHA-256 es el que publica GitHub y el .msi tiene el mismo UpgradeCode que lo instalado y la versión anunciada (o el .exe dice ser de este programa). |
 | Controlador de NVIDIA (2.0.13) | Versión del servicio de la página de descargas de NVIDIA para la placa instalada; instalador de download.nvidia.com, sólo con firma válida de NVIDIA Corporation, ejecutado **con su ventana** (no en silencio). Se confirma por la versión instalada. |
 | Sin firma (2.0.12) | Sólo 7-Zip, porque su autor no firma: se ejecuta el instalador que enlaza 7-zip.org si **no tiene ninguna firma** (una inválida o revocada se rechaza), su SHA-256 coincide con el que publica el autor para ese archivo (github.com/ip7z/7zip) y dice ser 7-Zip. Sin ese SHA-256, no se instala. |
+| Descarga anticipada de winget (2.0.52) | Mientras winget instala un programa, se bajan los instaladores de los siguientes con `winget download` de la versión fijada (winget verifica su SHA-256 al bajarlo). Cada archivo se deja donde winget busca una descarga anterior (`%TEMP%\WinGet\<Id>.<Versión>\<sha256>`); al instalar, **winget vuelve a calcular su SHA-256 y lo compara con su catálogo**: si no coincide, lo borra y lo baja de nuevo. Es la misma carpeta y la misma comprobación que usa winget con sus propias descargas: no se agrega ningún camino para ejecutar algo. No se baja nada de la Store, de lo aprovisionado para todos, de Roblox ni de App Installer. Lo que no se usó se borra al terminar la tanda. |
+| Windows Update en una sola sesión (2.0.52) | Las actualizaciones comunes (controladores, definiciones, .NET…) se descargan e instalan juntas con la misma API de Windows Update (`IUpdateInstaller` con varias), con el resultado de cada una en su fila. Las acumulativas y las que Windows pide instalar solas (`InstallationBehavior.Impact = 2`) siguen de a una; si la tanda conjunta falla, de a una como antes. |
+| Limpieza del registro (2.0.53) | Sólo claves `…\CurrentVersion\Uninstall\<una clave>` de HKLM, HKCU o HKU de una cuenta (nunca otra parte del registro) y paquetes `oemNN.inf` del almacén de controladores. Una entrada de programa se borra sólo si hay una versión más nueva del mismo programa (mismo nombre sin versión, mismo editor, misma arquitectura) **viva**, y la vieja no tiene nada detrás (su desinstalador, su carpeta y su icono no existen en un disco fijo presente, o Windows Installer ya no conoce el producto MSI) o usa el mismo desinstalador que la nueva. Lo que sigue instalado de verdad sólo se avisa. Justo antes de borrar se relee la clave y se vuelve a comprobar todo; se exporta con `reg export` (la vista de 32 o 64 bits que corresponde) y sin respaldo no se borra. Los controladores se quitan con `pnputil /delete-driver` **sin /force**: Windows se niega si un dispositivo los usa; nunca los de Windows, los necesarios para arrancar ni los de impresoras. La política `permitirLimpiarRegistro` lo apaga. Cada elemento queda en el registro de cambios y el resumen en el Visor de eventos (1104). |
 | Versión real | Después de instalar se vuelve a leer la versión: un instalador que «termina bien» sin cambiar nada no cuenta como actualizado. Nunca se instala una versión más vieja que la que hay. |
 | Descargas | En carpetas temporales propias (no compartidas), sin seguir enlaces (junction/symlink), y se borran al terminar. |
 | Política | Bloqueos, editores aprobados y fuentes permitidas se comprueban de nuevo en cada instalación (`PolicyRefusal`), no sólo al mostrar la lista. |
@@ -32,8 +35,10 @@ atacante —o un error— no pueda aprovecharlo.
 
 - `Actualizador.exe` pide `requireAdministrator` (2.0.8): siempre se abre como administrador; un usuario común tiene que
   escribir la contraseña de un administrador en el aviso de UAC.
-- La ventana no busca nada al abrirse y no instala nada que no esté marcado: no marca filas sola ni vuelve a buscar e
-  instalar lo que apareció después (eso sigue disponible sólo en la consola, con `actualizar`).
+- La ventana no busca nada al abrirse y no instala nada que no esté marcado: no marca filas sola. Con «Todo de una vez»
+  marcado en la confirmación (2.0.52, marcada de fábrica), al terminar vuelve a buscar e instala **sólo lo recomendado que
+  apareció recién** (una dependencia, lo que destraba una actualización de Windows): lo que estaba en la lista y se dejó sin
+  marcar nunca se instala solo, ni la herramienta del fabricante del equipo (BIOS), ni lo que abre una página.
 - `Actualizador.Cli.exe` y `Actualizador.Aviso.exe` son `asInvoker`: nunca piden elevación por su cuenta.
 - La revisión programada corre con la cuenta del usuario, sin privilegios (LeastPrivilege) y **no instala nada**.
 - Desde la ventana elevada, las páginas y carpetas se abren en la sesión normal (no queda un navegador como administrador).
@@ -50,6 +55,7 @@ atacante —o un error— no pueda aprovecharlo.
 | 1001 / 1002 | Información | Actualizador instalado / desinstalado |
 | 1100 / 1103 | Información | Comienzo y fin de una tanda de instalación |
 | 1101 / 1102 | Información / Advertencia | Una actualización instalada / fallida (nombre, versiones, fuente, resultado) |
+| 1104 | Información / Advertencia | Fin de una limpieza del registro (2.0.53): cuántas entradas se borraron, cuáles fallaron y dónde quedó la copia |
 | 1200 | Advertencia | Instalación rechazada por la política |
 | 1201 / 1202 | Información / Advertencia | Política aplicada / política con problemas (p. ej. archivo con permisos inseguros) |
 | 1300 | Error | El registro de cambios fue alterado |

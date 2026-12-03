@@ -267,6 +267,8 @@ namespace Actualizador.Updates
             foreach (var c in all)
             {
                 if (c == null || c.Kind != UpdateKind.Programa || c.Status != UpdateStatus.NoVerificable || c.ProviderName == VendorProvider.ProviderId) continue;
+                // 2.0.52: sin verificar porque no se pudo leer la página del fabricante: ya dice por qué.
+                if (c.OfficialSourceError != null) continue;
                 // 2.0.30 (captura del usuario, 23/11/2026 12:38: Office Hub para todos los usuarios decía «No figura en winget…», que es falso):
                 // una fila «para todos los usuarios» ya trae su explicación; no se reemplaza por la genérica.
                 var wr = c.ProviderTag as WingetRow;

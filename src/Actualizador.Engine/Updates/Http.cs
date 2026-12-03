@@ -45,30 +45,43 @@ namespace Actualizador.Updates
     {
         public const int Days = 7;
         public const int QuickTimeoutMs = 5000;
+        /// <summary>
+        /// 2.0.52 (usuario, 01/12/2026: «varias veces no me detectó AIMP y sí hay actualizaciones»): con UNA búsqueda en que un servidor
+        /// no contestó a tiempo (un corte, la red ocupada con la primera búsqueda del día) quedaba 7 días consultándose una sola vez y con
+        /// 5 s: un servidor lejano (aimp.ru, en Rusia) fallaba así una y otra vez. Ahora la espera corta se usa recién cuando no respondió
+        /// en búsquedas de <see cref="QuickAfterDays"/> días distintos (go.acdsystems.com no respondía nunca: sigue igual desde el 2.º día).
+        /// </summary>
+        public const int QuickAfterDays = 2;
         const int MaxHosts = 200;
         /// <summary>Sólo para las pruebas: otro archivo.</summary>
         internal static string PathForTests;
-        static Dictionary<string, DateTime> hosts;
+        sealed class Entry { public DateTime Last; public int Strikes; }
+        static Dictionary<string, Entry> hosts;
         static readonly object Gate = new object();
+        /// <summary>2.0.52: fuentes oficiales del catálogo de fabricantes: nunca se consultan con la espera corta.</summary>
+        static readonly HashSet<string> Protected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         static string FilePath { get { return PathForTests ?? System.IO.Path.Combine(AppInfo.DataDirectory, "hosts_sin_respuesta.txt"); } }
 
-        static Dictionary<string, DateTime> Load()
+        static Dictionary<string, Entry> Load()
         {
             if (hosts != null) return hosts;
-            hosts = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+            hosts = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
             try
             {
                 string f = FilePath;
                 if (System.IO.File.Exists(f))
                     foreach (string line in System.IO.File.ReadAllLines(f))
                     {
+                        // «servidor fecha» (2.0.47) o «servidor fecha días» (2.0.52). Lo de antes cuenta como un día.
                         string[] p = line.Trim().Split(' ');
                         DateTime d;
-                        if (p.Length == 2 && p[0].Length > 0 && p[0].Length <= 253 && p[0].IndexOfAny(new[] { '/', '\\', ':' }) < 0 &&
+                        int strikes = 1;
+                        if ((p.Length == 2 || p.Length == 3) && p[0].Length > 0 && p[0].Length <= 253 && p[0].IndexOfAny(new[] { '/', '\\', ':' }) < 0 &&
                             DateTime.TryParseExact(p[1], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out d) &&
+                            (p.Length == 2 || (int.TryParse(p[2], NumberStyles.None, CultureInfo.InvariantCulture, out strikes) && strikes >= 1 && strikes <= 999)) &&
                             DateTime.UtcNow - d < TimeSpan.FromDays(Days) && hosts.Count < MaxHosts)
-                            hosts[p[0]] = d;
+                            hosts[p[0]] = new Entry { Last = d, Strikes = strikes };
                     }
             }
             catch (Exception ex) { Log.Info("Servidores que no respondieron: no se pudo leer (" + ex.Message + ")"); }
@@ -80,7 +93,9 @@ namespace Actualizador.Updates
             try
             {
                 var sb = new StringBuilder();
-                foreach (var kv in hosts) sb.Append(kv.Key).Append(' ').Append(kv.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append("\r\n");
+                foreach (var kv in hosts)
+                    sb.Append(kv.Key).Append(' ').Append(kv.Value.Last.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append(' ')
+                      .Append(kv.Value.Strikes.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
                 AtomicFile.WriteAllText(FilePath, sb.ToString(), new UTF8Encoding(false));
             }
             catch (Exception ex) { Log.Info("Servidores que no respondieron: no se pudo guardar (" + ex.Message + ")"); }
@@ -93,26 +108,64 @@ namespace Actualizador.Updates
             return !string.IsNullOrEmpty(host) && !host.Equals("localhost", StringComparison.OrdinalIgnoreCase) && !IPAddress.TryParse(host.Trim('[', ']'), out ip);
         }
 
+        /// <summary>¿Se anotó que no respondió (en los últimos <see cref="Days"/> días)?</summary>
         public static bool IsKnown(string host)
         {
             if (!Applies(host)) return false;
             lock (Gate) return Load().ContainsKey(host);
         }
 
+        /// <summary>
+        /// 2.0.52: ¿se consulta una sola vez y con la espera corta? Sólo si no respondió en búsquedas de <see cref="QuickAfterDays"/> días
+        /// distintos y no es la fuente oficial de un fabricante (<see cref="Protect"/>).
+        /// </summary>
+        public static bool IsQuick(string host)
+        {
+            if (!Applies(host)) return false;
+            lock (Gate)
+            {
+                if (Protected.Contains(host)) return false;
+                Entry e;
+                return Load().TryGetValue(host, out e) && e.Strikes >= QuickAfterDays;
+            }
+        }
+
+        /// <summary>2.0.52: la fuente oficial de un fabricante (aimp.ru): siempre con la espera completa y su reintento.</summary>
+        public static void Protect(string host)
+        {
+            if (!Applies(host)) return;
+            lock (Gate) Protected.Add(host);
+        }
+
+        /// <summary>Días distintos en que no respondió (0 si no está anotado). Para las pruebas y el registro.</summary>
+        public static int Strikes(string host)
+        {
+            if (!Applies(host)) return 0;
+            lock (Gate) { Entry e; return Load().TryGetValue(host, out e) ? e.Strikes : 0; }
+        }
+
         public static void Mark(string host)
         {
             if (!Applies(host)) return;
+            int strikes;
             lock (Gate)
             {
                 var h = Load();
-                DateTime d;
-                if (h.TryGetValue(host, out d) && d.Date == DateTime.UtcNow.Date) return;
-                if (!h.ContainsKey(host) && h.Count >= MaxHosts) return;
-                h[host] = DateTime.UtcNow.Date;
+                Entry e;
+                if (h.TryGetValue(host, out e) && e.Last.Date == DateTime.UtcNow.Date) return;     // un día cuenta una vez
+                if (e == null && h.Count >= MaxHosts) return;
+                if (e == null) { e = new Entry(); h[host] = e; }
+                e.Strikes++;
+                e.Last = DateTime.UtcNow.Date;
+                strikes = e.Strikes;
                 Save();
             }
-            Log.Info(host + " no respondió: en las próximas búsquedas se consulta una sola vez, con " + QuickTimeoutMs / 1000 + " s de espera");
+            Log.Info(host + " no respondió" + (strikes >= QuickAfterDays && !IsProtected(host)
+                ? " (en " + strikes + " días distintos): en las próximas búsquedas se consulta una sola vez, con " + QuickTimeoutMs / 1000 + " s de espera"
+                : ": se anota; se sigue consultando con la espera completa"));
         }
+
+        static bool IsProtected(string host) { lock (Gate) return Protected.Contains(host); }
 
         public static void Clear(string host)
         {
@@ -125,7 +178,7 @@ namespace Actualizador.Updates
             Log.Info(host + " volvió a responder");
         }
 
-        internal static void ResetForTests() { lock (Gate) hosts = null; }
+        internal static void ResetForTests() { lock (Gate) { hosts = null; Protected.Clear(); } }
     }
 
     /// <summary>
@@ -462,7 +515,8 @@ namespace Actualizador.Updates
             int attempt = 1;
             // 2.0.47: un servidor que no respondió en las últimas búsquedas (go.acdsystems.com en 57 de 57) se consulta una sola vez y
             // con menos espera; si vuelve a responder, se lo olvida.
-            bool knownSlow = UnresponsiveHosts.IsKnown(host);
+            // 2.0.52: la espera corta, sólo si no respondió en búsquedas de días distintos (y nunca para la fuente de un fabricante).
+            bool knownSlow = UnresponsiveHosts.IsQuick(host);
             int timeout = knownSlow ? Math.Min(timeoutMs, UnresponsiveHosts.QuickTimeoutMs) : timeoutMs;
             while (true)
             {
@@ -470,6 +524,7 @@ namespace Actualizador.Updates
                 {
                     string text = once(timeout);
                     if (knownSlow) UnresponsiveHosts.Clear(host);
+                    else if (UnresponsiveHosts.IsKnown(host)) UnresponsiveHosts.Clear(host);
                     return text;
                 }
                 catch (HttpFailureException hf)
@@ -1325,6 +1380,23 @@ namespace Actualizador.Updates
                 if (w != null) sb.Append(" (").Append(Fmt.Hex(w.NativeErrorCode)).Append(")");
             }
             return Fmt.Truncate(sb.ToString(), 600);
+        }
+
+        /// <summary>
+        /// 2.0.52: ¿una falla pasajera de la red (no respondió a tiempo, se cortó, el servidor dio 5xx/429), que vale la pena volver a
+        /// intentar más tarde en la MISMA búsqueda? No: el certificado, un 404, el DNS que dice que el nombre no existe, una dirección no
+        /// permitida. Recorre las excepciones internas (el proveedor de fabricantes envuelve la falla de HTTP).
+        /// </summary>
+        public static bool IsTransient(Exception ex)
+        {
+            for (var e = ex; e != null; e = e.InnerException)
+            {
+                var hf = e as HttpFailureException;
+                if (hf != null) return hf.Retryable;
+                if (e is TimeoutException) return true;
+                if (e is System.IO.IOException) return true;
+            }
+            return false;
         }
 
         public static string Describe(Exception ex)

@@ -689,7 +689,12 @@ namespace Actualizador.Updates
                     return o.Status == UpdateStatus.Disponible && o.Installable &&
                            (v.Status == UpdateStatus.Error || !VendorPublishes(v) || VersionUtil.Compare(o.AvailableVersion, v.AvailableVersion) == 0);
                 });
-                if (v.Status == UpdateStatus.Error ? others.Count > 0 : sameOffer != null) { drop.Add(v); continue; }
+                if (v.Status == UpdateStatus.Error ? others.Count > 0 : sameOffer != null)
+                {
+                    drop.Add(v);
+                    if (v.Status == UpdateStatus.Error) foreach (var o in others) MarkOfficialUnread(o, v);
+                    continue;
+                }
                 foreach (var o in others)
                 {
                     drop.Add(o);
@@ -705,6 +710,31 @@ namespace Actualizador.Updates
                 }
             }
             all.RemoveAll(delegate(UpdateCandidate c) { return drop.Contains(c); });
+        }
+
+        /// <summary>
+        /// 2.0.52 (usuario, 01/12/2026, con la captura de AIMP 5.40.2714 y la 5.40.2731 publicada en aimp.ru): «varias veces no me detectó
+        /// ese programa y sí hay actualizaciones». Si la página del fabricante no se pudo leer, quedaba la fila de winget, y winget daba
+        /// «Al día» con su catálogo atrasado: parecía todo actualizado. La página oficial es la que manda (2.0.12); sin poder leerla, la fila
+        /// queda «sin verificar» con el motivo, nunca «Al día». Lo que winget ofrece para actualizar sigue igual.
+        /// </summary>
+        public static void MarkOfficialUnread(UpdateCandidate o, UpdateCandidate vendorRow)
+        {
+            if (o == null || vendorRow == null || o.Kind != UpdateKind.Programa) return;
+            var plan = vendorRow.ProviderTag as VendorPlan;
+            string product = plan != null && plan.Product.Length > 0 ? plan.Product : vendorRow.Name;
+            string site = plan != null && plan.Check != null && !string.IsNullOrEmpty(plan.Check.Domain) ? plan.Check.Domain : "su fabricante";
+            string why = plan != null && !string.IsNullOrEmpty(plan.Latest) ? plan.Latest : (vendorRow.Detail ?? "sin respuesta");
+            o.OfficialSourceError = why;
+            if (o.Status != UpdateStatus.AlDia) return;
+            o.Status = UpdateStatus.NoVerificable;
+            o.Recommended = false;
+            string src = o.ProviderName == WingetProvider.ProviderId ? "winget" : "Windows";
+            o.Detail = "No se pudo leer la página oficial de " + product + " (" + site + "): " + why.TrimEnd('.') + ". " + src + " la da al día" +
+                       (string.IsNullOrEmpty(o.AvailableVersion) ? "" : " (" + o.AvailableVersion + ")") + ", pero su catálogo puede ir atrasado: " +
+                       "no se da por al día sin la página oficial. Volvé a buscar en un rato" +
+                       (plan != null && plan.Check != null && !string.IsNullOrEmpty(plan.Check.HowToUpdate) ? ". " + plan.Check.HowToUpdate : ".");
+            Log.Info(o.Name + ": sin la página oficial (" + why + "), no se da por al día");
         }
 
         /// <summary>¿La fila del fabricante leyó una versión publicada? (no un error ni una versión ilegible)</summary>

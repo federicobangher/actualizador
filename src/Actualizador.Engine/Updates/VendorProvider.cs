@@ -95,7 +95,21 @@ namespace Actualizador.Updates
             public readonly Dictionary<string, string> Errors = new Dictionary<string, string>(StringComparer.Ordinal);
             /// <summary>2.0.15: instaladores oficiales ya consultados (dirección → lo averiguado).</summary>
             public readonly Dictionary<string, InstallerProbe> Probes = new Dictionary<string, InstallerProbe>(StringComparer.Ordinal);
+            /// <summary>2.0.52: direcciones que fallaron por algo pasajero (no respondió a tiempo, se cortó): se reintentan al final.</summary>
+            public readonly HashSet<string> Transient = new HashSet<string>(StringComparer.Ordinal);
         }
+
+        /// <summary>2.0.52: una consulta a un fabricante que falló, para reintentarla al final de la misma búsqueda.</summary>
+        sealed class FailedCheck
+        {
+            public VendorCheck Check;
+            public List<InstalledProgram> Group;
+            public List<InstalledProgram> Matches;
+            public UpdateCandidate Row;
+        }
+
+        /// <summary>Pausa antes de reintentar lo que falló por la red (las pruebas la acortan).</summary>
+        internal static int RetryPauseMs = 3000;
 
         public void Scan(UpdateContext ctx, List<UpdateCandidate> output, List<string> notes)
         {
@@ -103,6 +117,7 @@ namespace Actualizador.Updates
             var cache = new FeedCache();
             var errors = new Dictionary<string, string>();
             var covered = new HashSet<InstalledProgram>();
+            var failed = new List<FailedCheck>();
             foreach (var check in VendorCatalog.All)
             {
                 var matches = new List<InstalledProgram>();
@@ -110,6 +125,7 @@ namespace Actualizador.Updates
                 // acceso directo (Tor Browser se descomprime en el Escritorio, sin entrada en el registro).
                 foreach (var p in ctx.Programs) if (p != null && (!p.Unregistered || check.Install == VendorInstall.None || check.Install == VendorInstall.Starter4j || check.Install == VendorInstall.TorBrowser) && check.Applies(p)) matches.Add(p);
                 if (matches.Count == 0) continue;
+                ProtectSources(check);
                 var groups = new Dictionary<string, List<InstalledProgram>>(StringComparer.OrdinalIgnoreCase);
                 var order = new List<string>();
                 foreach (var p in matches)
@@ -132,14 +148,66 @@ namespace Actualizador.Updates
                         c = null;
                     }
                     if (c == null) continue;
-                    if (c.Status == UpdateStatus.Error) errors[check.Product] = ErrorText(c);
+                    if (c.Status == UpdateStatus.Error)
+                    {
+                        errors[check.Product] = ErrorText(c);
+                        failed.Add(new FailedCheck { Check = check, Group = groups[key], Matches = matches, Row = c });
+                    }
                     output.Add(c);
                     foreach (var p in groups[key]) covered.Add(p);
                 }
             }
+            RetryFailed(ctx, failed, cache, output, errors);
             ScanGitHub(ctx, covered, output, notes);
             if (errors.Count > 0)
                 notes.Add("No se pudo consultar al fabricante de " + Fmt.JoinY(errors.Keys) + ": " + Fmt.JoinDistinct(errors.Values) + ". Se muestra lo que informa winget.");
+        }
+
+        /// <summary>2.0.52: la fuente oficial de un fabricante nunca se consulta con la espera corta de los servidores que no responden.</summary>
+        static void ProtectSources(VendorCheck check)
+        {
+            var urls = new List<string>();
+            if (!string.IsNullOrEmpty(check.Url)) urls.Add(check.Url);
+            if (check.MirrorUrls != null) urls.AddRange(check.MirrorUrls);
+            foreach (string url in urls)
+            {
+                Uri u;
+                if (!string.IsNullOrEmpty(url) && Uri.TryCreate(url, UriKind.Absolute, out u)) UnresponsiveHosts.Protect(u.Host);
+            }
+        }
+
+        /// <summary>
+        /// 2.0.52 (usuario, 01/12/2026: «varias veces no me detectó AIMP y sí hay actualizaciones; siempre hay que hacer 2 veces la búsqueda
+        /// porque no reconoce todo la primera vez»). Si la página de un fabricante no respondió a tiempo o se cortó, la fila quedaba con
+        /// error, se mostraba lo que dice winget (que puede ir atrasado: «Al día») y recién la búsqueda siguiente lo encontraba. Ahora, al
+        /// terminar con los demás fabricantes, lo que falló por algo pasajero se consulta una vez más en la MISMA búsqueda. Lo que falló por
+        /// otra cosa (el certificado, la página cambió) no se repite: el error queda guardado y la segunda vuelta no consulta nada.
+        /// </summary>
+        void RetryFailed(UpdateContext ctx, List<FailedCheck> failed, FeedCache cache, List<UpdateCandidate> output, Dictionary<string, string> errors)
+        {
+            if (failed.Count == 0 || cache.Transient.Count == 0 || ctx.CancelRequested) return;
+            foreach (string url in cache.Transient) cache.Errors.Remove(url);
+            Log.Info("Fabricantes: " + Fmt.Plural(failed.Count, "consulta falló", "consultas fallaron") + " (" + Fmt.Plural(cache.Transient.Count, "dirección", "direcciones") +
+                     " por la red); se reintenta" + (failed.Count == 1 ? "" : "n") + " en esta misma búsqueda");
+            cache.Transient.Clear();
+            for (int waited = 0; waited < RetryPauseMs && !ctx.CancelRequested; waited += 250) System.Threading.Thread.Sleep(Math.Min(250, RetryPauseMs));
+            int recovered = 0;
+            foreach (var f in failed)
+            {
+                ctx.ThrowIfCancelled();
+                UpdateCandidate again;
+                try { again = Evaluate(ctx, f.Check, f.Group, f.Matches, cache); }
+                catch (OperationCanceledByUserException) { throw; }
+                catch (Exception ex) { Log.Error("Consulta a " + f.Check.Id + " (reintento)", ex); continue; }
+                if (again == null || again.Status == UpdateStatus.Error) continue;
+                int i = output.IndexOf(f.Row);
+                if (i < 0) continue;
+                output[i] = again;
+                errors.Remove(f.Check.Product);
+                recovered++;
+                Log.Info(f.Check.Product + ": se pudo consultar al reintentar (" + UpdateCandidate.StatusText(again.Status) + ")");
+            }
+            if (recovered > 0) Log.Info("Fabricantes: " + recovered + " de " + failed.Count + " se resolvieron al reintentar");
         }
 
         static string ErrorText(UpdateCandidate c)
@@ -295,6 +363,7 @@ namespace Actualizador.Updates
             {
                 if (ex is OperationCanceledByUserException) throw;
                 cache.Errors[url] = Http.Describe(ex);
+                if (Http.IsTransient(ex)) cache.Transient.Add(url);
                 throw new InvalidOperationException(cache.Errors[url], ex);
             }
         }
@@ -596,7 +665,8 @@ namespace Actualizador.Updates
                 {
                     case VendorFeed.AimpPage:
                     {
-                        string page = Fetch(ctx, check, check.Url, "text/html", cache);
+                        // 2.0.52: si www.aimp.ru no responde, la misma página en aimp.ru (los enlaces de descarga ya apuntan ahí).
+                        string page = FetchWithMirrors(ctx, check, "text/html", cache);
                         var downloads = VendorCatalog.ParseDownloads(page);
                         latest = VendorCatalog.ParseLatest(check, page);
                         if (latest != null) plan.Download = VendorCatalog.Pick(downloads, latest, plan.Arch);

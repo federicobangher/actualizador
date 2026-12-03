@@ -819,12 +819,20 @@ namespace Actualizador.Updates
                 }
                 return;
             }
-            // Una por una: da progreso por elemento y aísla fallas. 2.0.20: la acumulativa más nueva primero.
+            // 2.0.52 (usuario, 01/12/2026: «optimizá para que haga las instalaciones más rápido»): las comunes (controladores, definiciones,
+            // .NET, la herramienta de eliminación de software malintencionado…) se descargan e instalan JUNTAS, en una sola sesión de Windows
+            // Update, como lo hace Configuración › Windows Update; antes cada una tenía su propia sesión (preparar, instalar, cerrar). Las
+            // acumulativas (2.0.20: la más nueva primero, y la que ya incluye otra la reemplaza) y las que Windows pide instalar solas
+            // («exclusivas») siguen de a una, después. Si la tanda conjunta falla, se instalan de a una como antes.
             string busyWith = null;
             var ordered = InstallOrder(items);
-            var done = new List<UpdateCandidate>();
+            var together = BatchInstall ? BatchPlan(ordered, IsExclusive) : new List<UpdateCandidate>();
+            if (together.Count >= 2 && !ctx.CancelRequested) busyWith = InstallTogether(ctx, together, changed);
+            else together.Clear();
+            var done = new List<UpdateCandidate>(together);
             foreach (var c in ordered)
             {
+                if (together.Contains(c)) continue;
                 if (ctx.CancelRequested) { c.Status = UpdateStatus.Pendiente; c.Result = "Cancelada antes de empezar"; changed(c); continue; }
                 var newer = IncludedIn(c, done);
                 if (newer != null)
@@ -845,88 +853,260 @@ namespace Actualizador.Updates
                     changed(c);
                     continue;
                 }
-                if (c.ProviderTag is MicrosoftUpdateActivation) { EnableMicrosoftUpdate(ctx, c); changed(c); continue; }
-                object update = c.ProviderTag is DriverTag ? ((DriverTag)c.ProviderTag).Update : c.ProviderTag;
-                if (update == null) { c.Status = UpdateStatus.Fallida; c.Result = "Referencia de actualización perdida; volvé a buscar"; changed(c); continue; }
-                c.Status = UpdateStatus.Instalando;
-                c.Result = "Descargando…";
-                changed(c);
-                try
-                {
-                    object coll = Com.Create("Microsoft.Update.UpdateColl");
-                    object eula = Com.TryGet(update, "EulaAccepted");
-                    if (eula is bool && !(bool)eula) Com.Call(update, "AcceptEula");
-                    Com.Call(coll, "Add", update);
-
-                    ctx.Report("Descargando: " + c.Name);
-                    object downloader = Com.Call(session, "CreateUpdateDownloader");
-                    Com.SetRef(downloader, "Updates", coll);
-                    bool slow;
-                    object dres = CallWithLimit(delegate { return Com.Call(downloader, "Download"); }, DownloadLimit, out slow);
-                    if (slow)
-                    {
-                        busyWith = c.Name;
-                        c.Status = UpdateStatus.Fallida;
-                        c.Result = "La descarga no terminó en " + Fmt.Duration(DownloadLimit) + ": Windows Update puede seguir descargándola en segundo plano. Revisá Configuración › Windows Update";
-                        Log.Warn("Windows Update: " + c.Name + ": " + c.Result);
-                        changed(c);
-                        continue;
-                    }
-                    int drc = SystemCollectors.ToInt(Com.TryGet(dres, "ResultCode"));
-                    if (drc != 2 && drc != 3)
-                    {
-                        c.Status = UpdateStatus.Fallida;
-                        int dhr = SystemCollectors.ToInt(Com.TryGet(dres, "HResult"));
-                        string dhint = InstallErrorHint(dhr);
-                        c.Result = "Falló la descarga (" + SystemCollectors.WuResult(drc) + ", " + Fmt.Hex(dhr) + ")" + (dhint.Length > 0 ? ": " + dhint : "");
-                        changed(c);
-                        continue;
-                    }
-
-                    c.Result = "Instalando…";
-                    changed(c);
-                    ctx.Report("Instalando: " + c.Name);
-                    object installer = Com.Call(session, "CreateUpdateInstaller");
-                    try { Com.Set(installer, "ForceQuiet", true); } catch { }
-                    Com.SetRef(installer, "Updates", coll);
-                    object ires = CallWithLimit(delegate { return Com.Call(installer, "Install"); }, InstallLimit, out slow);
-                    if (slow)
-                    {
-                        busyWith = c.Name;
-                        c.Status = UpdateStatus.Pendiente;
-                        c.Result = "La instalación sigue después de " + Fmt.Duration(InstallLimit) + ": Windows Update la termina en segundo plano. Revisá Configuración › Windows Update y reiniciá cuando lo pida";
-                        Log.Warn("Windows Update: " + c.Name + ": " + c.Result);
-                        changed(c);
-                        continue;
-                    }
-                    object ur = Com.Call(ires, "GetUpdateResult", 0);
-                    int irc = SystemCollectors.ToInt(Com.TryGet(ur, "ResultCode"));
-                    object reboot = Com.TryGet(ur, "RebootRequired");
-                    bool needsReboot = reboot is bool && (bool)reboot;
-                    if (irc == 2 || irc == 3)
-                    {
-                        c.Status = needsReboot ? UpdateStatus.RequiereReinicio : UpdateStatus.Instalada;
-                        c.Result = (needsReboot ? "Instalada; requiere reiniciar" : "Instalada correctamente") +
-                                   (irc == 3 ? ". Windows Update informó errores en alguna de sus partes: volvé a buscar actualizaciones después" : "");
-                        if (c.Kind == UpdateKind.Controlador) ConfirmDriver(c, needsReboot);
-                        else c.InstalledVersion = "Instalada";
-                    }
-                    else
-                    {
-                        c.Status = UpdateStatus.Fallida;
-                        int hr = SystemCollectors.ToInt(Com.TryGet(ur, "HResult"));
-                        string hint = InstallErrorHint(hr);
-                        c.Result = SystemCollectors.WuResult(irc) + " (" + Fmt.Hex(hr) + ")" + (hint.Length > 0 ? ": " + hint : "");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    c.Status = UpdateStatus.Fallida;
-                    c.Result = DescribeWu(ex);
-                    Log.Error("Windows Update: " + c.Name, ex);
-                }
+                busyWith = InstallOne(ctx, c, changed);
                 changed(c);
             }
+        }
+
+        /// <summary>2.0.52: instalar juntas las actualizaciones comunes (se puede apagar para volver a la instalación de a una).</summary>
+        public static bool BatchInstall = true;
+
+        /// <summary>Sólo para las pruebas: si una actualización pide instalarse sola.</summary>
+        internal static Func<UpdateCandidate, bool> ExclusiveForTests;
+
+        /// <summary>
+        /// 2.0.52: cuáles van juntas en una sola sesión de Windows Update: no la activación de Microsoft Update, ni las acumulativas (de a
+        /// una, para que la más nueva reemplace a las anteriores), ni las que Windows pide instalar solas, ni las que no tienen su
+        /// actualización a mano. Pública para las pruebas.
+        /// </summary>
+        public static List<UpdateCandidate> BatchPlan(List<UpdateCandidate> ordered, Func<UpdateCandidate, bool> exclusive)
+        {
+            var list = new List<UpdateCandidate>();
+            if (ordered == null) return list;
+            foreach (var c in ordered)
+            {
+                if (c == null || c.ProviderTag == null || c.ProviderTag is MicrosoftUpdateActivation || c.ProviderTag is DriverInfo) continue;
+                if (c.ProviderTag is DriverTag && ((DriverTag)c.ProviderTag).Update == null) continue;
+                int b, r;
+                if (c.Kind == UpdateKind.WindowsUpdate && CumulativeBuild(c.Name, out b, out r)) continue;
+                bool alone;
+                try { alone = exclusive != null && exclusive(c); }
+                catch (Exception qx) { Log.Quiet("Windows Update: ¿se instala sola?", qx); alone = true; }
+                if (alone) continue;
+                list.Add(c);
+            }
+            return list;
+        }
+
+        /// <summary>¿Windows pide instalarla sola? (InstallationBehavior.Impact = 2, «requiere manejo exclusivo»: las de la pila de servicio)</summary>
+        static bool IsExclusive(UpdateCandidate c)
+        {
+            if (ExclusiveForTests != null) return ExclusiveForTests(c);
+            object u = c.ProviderTag is DriverTag ? ((DriverTag)c.ProviderTag).Update : c.ProviderTag;
+            if (u == null) return true;
+            object ib = Com.TryGet(u, "InstallationBehavior");
+            return ib != null && SystemCollectors.ToInt(Com.TryGet(ib, "Impact")) == 2;
+        }
+
+        /// <summary>El resultado de instalar UNA actualización (sola o dentro de una tanda) en su fila.</summary>
+        void ApplyInstallResult(UpdateCandidate c, object ur, string together)
+        {
+            int irc = SystemCollectors.ToInt(Com.TryGet(ur, "ResultCode"));
+            object reboot = Com.TryGet(ur, "RebootRequired");
+            bool needsReboot = reboot is bool && (bool)reboot;
+            if (irc == 2 || irc == 3)
+            {
+                c.Status = needsReboot ? UpdateStatus.RequiereReinicio : UpdateStatus.Instalada;
+                c.Result = (needsReboot ? "Instalada; requiere reiniciar" : "Instalada correctamente") + together +
+                           (irc == 3 ? ". Windows Update informó errores en alguna de sus partes: volvé a buscar actualizaciones después" : "");
+                if (c.Kind == UpdateKind.Controlador) ConfirmDriver(c, needsReboot);
+                else c.InstalledVersion = "Instalada";
+            }
+            else
+            {
+                c.Status = UpdateStatus.Fallida;
+                int hr = SystemCollectors.ToInt(Com.TryGet(ur, "HResult"));
+                string hint = InstallErrorHint(hr);
+                c.Result = SystemCollectors.WuResult(irc) + " (" + Fmt.Hex(hr) + ")" + (hint.Length > 0 ? ": " + hint : "");
+            }
+        }
+
+        /// <summary>
+        /// 2.0.52: descarga e instala <paramref name="batch"/> en una sola sesión de Windows Update; el resultado de cada una va a su fila.
+        /// Devuelve con qué sigue ocupado Windows Update si se venció un plazo (null si terminó). Si la llamada conjunta falla, las que
+        /// quedaron sin resultado se instalan de a una.
+        /// </summary>
+        string InstallTogether(UpdateContext ctx, List<UpdateCandidate> batch, Action<UpdateCandidate> changed)
+        {
+            var pending = new List<UpdateCandidate>();
+            var objs = new List<object>();
+            foreach (var c in batch)
+            {
+                c.Status = UpdateStatus.Instalando;
+                c.Result = "Descargando (junto con las demás de Windows Update)…";
+                changed(c);
+                pending.Add(c);
+                objs.Add(c.ProviderTag is DriverTag ? ((DriverTag)c.ProviderTag).Update : c.ProviderTag);
+            }
+            string label = Fmt.Plural(pending.Count, "actualización de Windows Update", "actualizaciones de Windows Update");
+            Log.Info("Windows Update: se instalan juntas " + pending.Count + " actualizaciones: " +
+                     string.Join("; ", pending.ConvertAll(delegate(UpdateCandidate x) { return x.Name; }).ToArray()));
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                if (TogetherForTests != null) return TogetherForTests(pending, changed);
+                object coll = Com.Create("Microsoft.Update.UpdateColl");
+                foreach (object u in objs)
+                {
+                    object eula = Com.TryGet(u, "EulaAccepted");
+                    if (eula is bool && !(bool)eula) Com.Call(u, "AcceptEula");
+                    Com.Call(coll, "Add", u);
+                }
+                ctx.Report("Windows Update: descargando " + label + "…");
+                object downloader = Com.Call(session, "CreateUpdateDownloader");
+                Com.SetRef(downloader, "Updates", coll);
+                bool slow;
+                object dres = CallWithLimit(delegate { return Com.Call(downloader, "Download"); }, DownloadLimit, out slow);
+                if (slow)
+                {
+                    foreach (var c in pending)
+                    {
+                        c.Status = UpdateStatus.Fallida;
+                        c.Result = "La descarga no terminó en " + Fmt.Duration(DownloadLimit) + ": Windows Update puede seguir descargándola en segundo plano. Revisá Configuración › Windows Update";
+                        changed(c);
+                    }
+                    return label;
+                }
+                // Las que no se pudieron descargar quedan con su error; las demás se instalan juntas.
+                var install = new List<UpdateCandidate>();
+                var installObjs = new List<object>();
+                for (int i = 0; i < pending.Count; i++)
+                {
+                    object dr = Com.Call(dres, "GetUpdateResult", i);
+                    int drc = SystemCollectors.ToInt(Com.TryGet(dr, "ResultCode"));
+                    if (drc == 2 || drc == 3) { install.Add(pending[i]); installObjs.Add(objs[i]); continue; }
+                    int dhr = SystemCollectors.ToInt(Com.TryGet(dr, "HResult"));
+                    string dhint = InstallErrorHint(dhr);
+                    pending[i].Status = UpdateStatus.Fallida;
+                    pending[i].Result = "Falló la descarga (" + SystemCollectors.WuResult(drc) + ", " + Fmt.Hex(dhr) + ")" + (dhint.Length > 0 ? ": " + dhint : "");
+                    changed(pending[i]);
+                }
+                if (install.Count == 0) return null;
+                object icoll = Com.Create("Microsoft.Update.UpdateColl");
+                foreach (object u in installObjs) Com.Call(icoll, "Add", u);
+                foreach (var c in install)
+                {
+                    c.Result = install.Count > 1 ? "Instalando (junto con " + Fmt.Plural(install.Count - 1, "más", "más") + " de Windows Update)…" : "Instalando…";
+                    changed(c);
+                }
+                ctx.Report("Windows Update: instalando " + (install.Count > 1 ? install.Count + " actualizaciones juntas" : "1 actualización") + "…");
+                object installer = Com.Call(session, "CreateUpdateInstaller");
+                try { Com.Set(installer, "ForceQuiet", true); } catch { }
+                Com.SetRef(installer, "Updates", icoll);
+                object ires = CallWithLimit(delegate { return Com.Call(installer, "Install"); }, InstallLimit, out slow);
+                if (slow)
+                {
+                    foreach (var c in install)
+                    {
+                        c.Status = UpdateStatus.Pendiente;
+                        c.Result = "La instalación sigue después de " + Fmt.Duration(InstallLimit) + ": Windows Update la termina en segundo plano. Revisá Configuración › Windows Update y reiniciá cuando lo pida";
+                        changed(c);
+                    }
+                    return label;
+                }
+                for (int i = 0; i < install.Count; i++)
+                {
+                    try { ApplyInstallResult(install[i], Com.Call(ires, "GetUpdateResult", i), install.Count > 1 ? " (junto con las demás de Windows Update)" : ""); }
+                    catch (Exception ex) { install[i].Status = UpdateStatus.Fallida; install[i].Result = DescribeWu(ex); }
+                    changed(install[i]);
+                }
+                Log.Info("Windows Update: " + install.Count + " instaladas juntas en " + Fmt.Elapsed(sw.Elapsed));
+                return null;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Windows Update: la instalación conjunta falló (" + DescribeWu(ex) + "); se instalan de a una");
+                string busy = null;
+                foreach (var c in pending)
+                {
+                    if (c.Status != UpdateStatus.Instalando) continue;            // ya tiene resultado
+                    if (ctx.CancelRequested) { c.Status = UpdateStatus.Pendiente; c.Result = "Cancelada antes de empezar"; changed(c); continue; }
+                    if (busy != null)
+                    {
+                        c.Status = UpdateStatus.Fallida;
+                        c.Result = "No se intentó: Windows Update sigue trabajando con «" + Fmt.Truncate(busy, 80) + "». Esperá a que termine (Configuración › Windows Update) y reintentá";
+                        changed(c);
+                        continue;
+                    }
+                    busy = OneForTests != null ? OneForTests(c) : InstallOne(ctx, c, changed);
+                    changed(c);
+                }
+                return busy;
+            }
+        }
+
+        /// <summary>Sólo para las pruebas: reemplaza la instalación conjunta (recibe las filas; devuelve con qué sigue ocupado, o null).</summary>
+        internal static Func<List<UpdateCandidate>, Action<UpdateCandidate>, string> TogetherForTests;
+        /// <summary>Sólo para las pruebas: reemplaza la instalación de a una cuando falla la conjunta.</summary>
+        internal static Func<UpdateCandidate, string> OneForTests;
+
+        /// <summary>Descarga e instala UNA actualización. Devuelve con qué sigue ocupado Windows Update si se venció un plazo (null si no).</summary>
+        string InstallOne(UpdateContext ctx, UpdateCandidate c, Action<UpdateCandidate> changed)
+        {
+            string busyWith = null;
+            if (c.ProviderTag is MicrosoftUpdateActivation) { EnableMicrosoftUpdate(ctx, c); changed(c); return busyWith; }
+            object update = c.ProviderTag is DriverTag ? ((DriverTag)c.ProviderTag).Update : c.ProviderTag;
+            if (update == null) { c.Status = UpdateStatus.Fallida; c.Result = "Referencia de actualización perdida; volvé a buscar"; changed(c); return busyWith; }
+            c.Status = UpdateStatus.Instalando;
+            c.Result = "Descargando…";
+            changed(c);
+            try
+            {
+                object coll = Com.Create("Microsoft.Update.UpdateColl");
+                object eula = Com.TryGet(update, "EulaAccepted");
+                if (eula is bool && !(bool)eula) Com.Call(update, "AcceptEula");
+                Com.Call(coll, "Add", update);
+
+                ctx.Report("Descargando: " + c.Name);
+                object downloader = Com.Call(session, "CreateUpdateDownloader");
+                Com.SetRef(downloader, "Updates", coll);
+                bool slow;
+                object dres = CallWithLimit(delegate { return Com.Call(downloader, "Download"); }, DownloadLimit, out slow);
+                if (slow)
+                {
+                    busyWith = c.Name;
+                    c.Status = UpdateStatus.Fallida;
+                    c.Result = "La descarga no terminó en " + Fmt.Duration(DownloadLimit) + ": Windows Update puede seguir descargándola en segundo plano. Revisá Configuración › Windows Update";
+                    Log.Warn("Windows Update: " + c.Name + ": " + c.Result);
+                    changed(c);
+                    return busyWith;
+                }
+                int drc = SystemCollectors.ToInt(Com.TryGet(dres, "ResultCode"));
+                if (drc != 2 && drc != 3)
+                {
+                    c.Status = UpdateStatus.Fallida;
+                    int dhr = SystemCollectors.ToInt(Com.TryGet(dres, "HResult"));
+                    string dhint = InstallErrorHint(dhr);
+                    c.Result = "Falló la descarga (" + SystemCollectors.WuResult(drc) + ", " + Fmt.Hex(dhr) + ")" + (dhint.Length > 0 ? ": " + dhint : "");
+                    changed(c);
+                    return busyWith;
+                }
+
+                c.Result = "Instalando…";
+                changed(c);
+                ctx.Report("Instalando: " + c.Name);
+                object installer = Com.Call(session, "CreateUpdateInstaller");
+                try { Com.Set(installer, "ForceQuiet", true); } catch { }
+                Com.SetRef(installer, "Updates", coll);
+                object ires = CallWithLimit(delegate { return Com.Call(installer, "Install"); }, InstallLimit, out slow);
+                if (slow)
+                {
+                    busyWith = c.Name;
+                    c.Status = UpdateStatus.Pendiente;
+                    c.Result = "La instalación sigue después de " + Fmt.Duration(InstallLimit) + ": Windows Update la termina en segundo plano. Revisá Configuración › Windows Update y reiniciá cuando lo pida";
+                    Log.Warn("Windows Update: " + c.Name + ": " + c.Result);
+                    changed(c);
+                    return busyWith;
+                }
+                ApplyInstallResult(c, Com.Call(ires, "GetUpdateResult", 0), "");
+            }
+            catch (Exception ex)
+            {
+                c.Status = UpdateStatus.Fallida;
+                c.Result = DescribeWu(ex);
+                Log.Error("Windows Update: " + c.Name, ex);
+            }
+            return busyWith;
         }
 
         /// <summary>Plazo de la descarga de UNA actualización de Windows Update.</summary>

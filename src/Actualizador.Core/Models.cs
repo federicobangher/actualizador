@@ -112,6 +112,11 @@ namespace Actualizador.Core
         /// lo que aparezca en GitHub: una versión que la página oficial todavía no publica no se ofrece. Vacías si no se leyó.
         /// </summary>
         public string OfficialVersion, OfficialPage;
+        /// <summary>
+        /// 2.0.52: no se pudo leer la fuente oficial del fabricante en esta búsqueda (el motivo). Lo que diga winget no alcanza para dar
+        /// la fila «Al día» (su catálogo puede ir atrasado: AIMP). null si no hubo problema.
+        /// </summary>
+        public string OfficialSourceError;
         // Datos internos del proveedor (no se exportan).
         public string ProviderName;
         public object ProviderTag;

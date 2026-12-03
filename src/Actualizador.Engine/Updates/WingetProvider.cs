@@ -221,10 +221,73 @@ namespace Actualizador.Updates
             return false;
         }
 
+        // ================================================================= 2.0.52: catálogos al día antes de comparar
+
+        /// <summary>
+        /// Usuario (01/12/2026): «siempre hay que hacer 2 veces la búsqueda porque no reconoce todo la primera vez». winget actualiza su
+        /// catálogo solo cuando tiene más de 5 minutos, en medio de la consulta; si esa actualización falla (la red ocupada al empezar,
+        /// un corte), sólo AVISA («Error al intentar actualizar el origen: winget») y compara con el catálogo viejo: faltaban versiones
+        /// nuevas que aparecían en la búsqueda siguiente. Además «winget list» y «winget upgrade» corren a la vez y las dos intentaban
+        /// actualizarlo. Ahora se actualiza una vez ANTES de comparar (y se reintenta si falla), y si igual winget avisa que un origen
+        /// falló, se actualiza y se repite la consulta.
+        /// </summary>
+        internal static TimeSpan SourceRefreshInterval = TimeSpan.FromMinutes(10);
+        static DateTime lastSourceRefresh = DateTime.MinValue;
+        static readonly object sourceRefreshGate = new object();
+        /// <summary>Sólo para las pruebas: con <see cref="QueryForTests"/> también se actualiza el catálogo (si no, se omite).</summary>
+        internal bool RefreshSourcesInTests;
+        /// <summary>Pausa antes de reintentar «source update» (las pruebas la acortan).</summary>
+        internal static int SourceRetryPauseMs = 3000;
+
+        internal static void ForgetSourceRefreshForTests() { lock (sourceRefreshGate) lastSourceRefresh = DateTime.MinValue; }
+
+        /// <summary>«winget source update», con un reintento. Se omite si ya se hizo hace menos de <see cref="SourceRefreshInterval"/> (salvo <paramref name="force"/>).</summary>
+        bool RefreshSources(UpdateContext ctx, bool force, string why)
+        {
+            if (QueryForTests != null && !RefreshSourcesInTests) return false;
+            lock (sourceRefreshGate)
+            {
+                if (!force && DateTime.UtcNow - lastSourceRefresh < SourceRefreshInterval) return true;
+            }
+            ctx.Report("winget: actualizando su catálogo de versiones…");
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            ProcResult r = RunQuery("source update" + CommonArgs, 240000);
+            if (!r.Ok && !r.TimedOut && !ctx.CancelRequested)
+            {
+                Log.Warn("winget source update: " + r.Describe() + "; se reintenta");
+                for (int w = 0; w < SourceRetryPauseMs && !ctx.CancelRequested; w += 250) System.Threading.Thread.Sleep(Math.Min(250, SourceRetryPauseMs));
+                r = RunQuery("source update" + CommonArgs, 240000);
+            }
+            bool ok = r.Ok && FailedSource(r) == null;
+            if (ok) lock (sourceRefreshGate) lastSourceRefresh = DateTime.UtcNow;
+            Log.Info("winget: catálogo " + (ok ? "actualizado" : "NO actualizado (" + r.Describe() + ")") + " en " + Fmt.Elapsed(sw.Elapsed) + " (" + why + ")");
+            return ok;
+        }
+
+        static readonly Regex SourceFailureLine = new Regex(
+            @"(?:Failed in attempting to update the source|Failed when searching source(?:; results will not be included)?|" +
+            @"Error al intentar actualizar el origen|Error al buscar en el origen(?:, los resultados no se incluir[aá]n)?|" +
+            @"Falha ao tentar atualizar a origem|Falha ao pesquisar origem(?:; os resultados n[aã]o ser[aã]o inclu[ií]dos)?|Falha na pesquisa da origem)\s*:\s*(?<s>\S+)",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+        /// <summary>
+        /// 2.0.52: el origen que winget avisa que no pudo actualizar o consultar («Error al intentar actualizar el origen: winget», «Failed when
+        /// searching source; results will not be included: msstore»), o null si no avisó nada. En inglés, castellano y portugués.
+        /// </summary>
+        public static string FailedSource(ProcResult r)
+        {
+            if (r == null || !r.Started) return null;
+            var m = SourceFailureLine.Match((r.Out ?? "") + "\n" + (r.Err ?? ""));
+            return m.Success ? m.Groups["s"].Value.Trim().TrimEnd('.') : null;
+        }
+
         public void Scan(UpdateContext ctx, List<UpdateCandidate> output, List<string> notes)
         {
             ctx.Report("winget " + version + ": buscando actualizaciones de programas…");
             var timer = System.Diagnostics.Stopwatch.StartNew();
+            // 2.0.52: el catálogo al día ANTES de las consultas (que corren a la vez y comparaban con uno viejo si su actualización fallaba).
+            RefreshSources(ctx, false, "antes de buscar");
+            ctx.ThrowIfCancelled();
             // «winget list» corre AL MISMO TIEMPO que «winget upgrade» (no dependen una de la otra y cada una tarda);
             // antes una esperaba a la otra.
             ProcResult listEarly = null;
@@ -308,6 +371,28 @@ namespace Actualizador.Updates
                 if (up.TimedOut) throw new TimeoutException("winget upgrade no respondió en 10 minutos.");
                 upgrades = WingetTable.Parse(up.Out);
             }
+            // 2.0.52: winget avisó que no pudo actualizar o consultar un origen (comparó con su catálogo viejo o sin ese origen): se
+            // actualiza y se repite, en vez de mostrar una lista incompleta que se completaba recién en la búsqueda siguiente.
+            string failedSource = FailedSource(up);
+            bool sourcesRetried = false;
+            if (failedSource != null && !ctx.CancelRequested)
+            {
+                sourcesRetried = true;
+                Log.Warn("winget upgrade: el origen «" + failedSource + "» no se pudo actualizar o consultar; se actualiza y se repite");
+                ctx.Report("winget no pudo consultar el origen «" + failedSource + "»; se actualiza y se busca de nuevo…");
+                RefreshSources(ctx, true, "falló el origen " + failedSource);
+                var again = RunQuery("upgrade" + (Modern ? " --include-unknown" : "") + onlySource + CommonArgs, 600000);
+                if (again.Started && !again.TimedOut && (again.Ok || IsNoResults(again.ExitCode) || WingetTable.Parse(again.Out).Count > 0))
+                {
+                    up = again;
+                    upgrades = WingetTable.Parse(up.Out);
+                    redoList = true;
+                }
+                string still = FailedSource(up);
+                if (still != null)
+                    notes.Add("winget no pudo consultar su origen «" + still + "» (" + (still.Equals("msstore", StringComparison.OrdinalIgnoreCase) ? "Microsoft Store" : "su catálogo de programas") +
+                              ") ni al repetir: lo de ese origen puede estar incompleto. Volvé a buscar en un rato; si se repite, revisá la conexión a internet.");
+            }
             SaveRaw("winget-upgrade.txt", up);
             if (upgrades.Count == 0 && !up.Ok && !IsNoResults(up.ExitCode))
                 notes.Add("winget upgrade devolvió " + Fmt.Hex(up.ExitCode) + ": " + Fmt.Truncate(up.Out + " " + up.Err, 300));
@@ -333,6 +418,15 @@ namespace Actualizador.Updates
                 Log.Warn("winget list no respondió en 10 minutos; se repite sólo con el origen winget");
                 list = RunQuery("list --source winget" + CommonArgs, 600000);
                 listOnlyWinget = true;
+            }
+            // 2.0.52: lo mismo con la lista de lo instalado (si la de «upgrade» ya se repitió, esta también se volvió a pedir arriba).
+            string listFailed = FailedSource(list);
+            if (listFailed != null && !sourcesRetried && !ctx.CancelRequested)
+            {
+                Log.Warn("winget list: el origen «" + listFailed + "» no se pudo actualizar o consultar; se actualiza y se repite");
+                RefreshSources(ctx, true, "falló el origen " + listFailed + " en la lista");
+                var again = RunQuery("list" + (listOnlyWinget ? " --source winget" : "") + CommonArgs, 600000);
+                if (again.Started && !again.TimedOut && WingetTable.Parse(again.Out).Count > 0) list = again;
             }
             SaveRaw("winget-list.txt", list);
             var installed = WingetTable.Parse(list.Out);

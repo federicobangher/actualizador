@@ -147,6 +147,10 @@ namespace Actualizador.App
         public string SourcesCatalogUrl = "";
         /// <summary>Ofrecer las betas que publica el fabricante (opcionales, abren su página).</summary>
         public bool OfferBetas;
+        /// <summary>2.0.52: «todo de una vez» (al terminar de instalar, buscar de nuevo e instalar lo que apareció recién). Marcado de fábrica.</summary>
+        public bool AllAtOnce = true;
+        /// <summary>2.0.53: al terminar de instalar, limpiar del registro las versiones viejas de lo que se actualizó. Marcado de fábrica.</summary>
+        public bool CleanRegistry = true;
 
         static string FilePath { get { return Path.Combine(AppInfo.DataDirectory, "opciones.json"); } }
 
@@ -168,6 +172,8 @@ namespace Actualizador.App
                 s.VersionSource = (Json.Str(o, "fuenteVersiones") ?? "").Trim();
                 s.SourcesCatalogUrl = (Json.Str(o, "catalogoFuentes") ?? "").Trim();
                 s.OfferBetas = Json.Str(o, "ofrecerBetas") == "true";
+                s.AllAtOnce = Json.Str(o, "todoDeUnaVez") != "false";
+                s.CleanRegistry = Json.Str(o, "limpiarRegistro") != "false";
             }
             catch (Exception ex) { Log.Warn("No se pudieron leer las opciones (se usan las predeterminadas): " + ex.Message); }
             return s;
@@ -188,6 +194,8 @@ namespace Actualizador.App
                 d["fuenteVersiones"] = VersionSource ?? "";
                 d["catalogoFuentes"] = SourcesCatalogUrl ?? "";
                 d["ofrecerBetas"] = OfferBetas;
+                d["todoDeUnaVez"] = AllAtOnce;
+                d["limpiarRegistro"] = CleanRegistry;
                 if (!SafePaths.EnsureDataDirectory(AppInfo.DataDirectory))
                 {
                     Log.Warn("No se guardan las opciones: la carpeta " + AppInfo.DataDirectory + " contiene un enlace (junction/symlink).");

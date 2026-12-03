@@ -481,6 +481,10 @@ namespace Actualizador.Updates
             public bool Strict;
             public SiteReading Reading;
             public string Error;
+            /// <summary>2.0.52: la última falla fue pasajera (no respondió a tiempo, se cortó): se reintenta al final de la etapa.</summary>
+            public bool Transient;
+            /// <summary>2.0.52: se llegó a leer (si se venció el plazo de la etapa antes de empezar, no).</summary>
+            public bool Started;
             /// <summary>2.0.17: el instalador de la versión publicada, si se pudo ubicar; si no, por qué.</summary>
             public InstallerLead Lead;
             public string LeadWhy;
@@ -526,61 +530,21 @@ namespace Actualizador.Updates
 
             var cache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var deadline = DateTime.UtcNow + Budget;
-            int next = -1, done = 0;
-            var threads = new List<Thread>();
-            for (int t = 0; t < Math.Min(Workers, jobs.Count); t++)
+            RunPass(ctx, jobs, cache, user, deadline);
+            // 2.0.52 (usuario, 01/12/2026: «siempre hay que hacer 2 veces la búsqueda porque no reconoce todo la primera vez»): una página
+            // que no respondió a tiempo o se cortó quedaba sin leer hasta la búsqueda siguiente. Se lee una vez más ahora, con lo que
+            // queda del plazo y, como mucho, RetryGrace más. También las que no se llegaron a leer porque se venció el plazo.
+            var again = jobs.FindAll(delegate(Job j) { return j.Reading == null && (j.Transient || !j.Started); });
+            if (again.Count > 0 && !ctx.CancelRequested)
             {
-                var th = new Thread(delegate()
-                {
-                    ProcessRunner.LowPriorityForThisThread = true;
-                    while (true)
-                    {
-                        int i = Interlocked.Increment(ref next);
-                        if (i >= jobs.Count || ctx.CancelRequested || DateTime.UtcNow > deadline) return;
-                        var job = jobs[i];
-                        string pageHtml = null;
-                        foreach (string url in job.Pages)
-                        {
-                            try
-                            {
-                                string html = Fetch(url, cache);
-                                bool mine = url.Equals(user.Find(job.Program.Name) ?? "", StringComparison.OrdinalIgnoreCase);
-                                var r = Evaluate(html, job.Program.Name, job.Program.Publisher, VersionUtil.Parse(job.Program.Version) != null ? job.Program.Version : job.Row.InstalledVersion,
-                                                 job.Strict && !mine, mine, url);
-                                if (r != null) { r.Url = url; job.Reading = r; pageHtml = html; break; }
-                            }
-                            catch (Exception ex) { job.Error = Http.Describe(ex); }
-                        }
-                        // 2.0.17: con una versión nueva, se ubica su instalador para instalarla desde acá (antes se abría la página).
-                        // Si winget conoce el programa, primero por winget-pkgs (mismos interruptores y, si ya está, su SHA-256).
-                        if (FindInstallers && job.Reading != null && !job.Program.Unregistered && !ctx.CancelRequested &&
-                            VersionUtil.IsNewer(job.Reading.Latest, VersionUtil.Parse(job.Program.Version) != null ? job.Program.Version : job.Row.InstalledVersion))
-                        {
-                            var winget = job.Row.ProviderTag as WingetRow;
-                            if (job.Reading.InstallerUrl == null || winget != null)
-                            {
-                                try
-                                {
-                                    string why;
-                                    // Con el enlace directo ya a la vista en la página, sólo se mejora con lo que diga winget-pkgs.
-                                    job.Lead = SiteInstallers.Find(ctx, job.Program, job.Reading.Latest, job.Reading.Url, job.Reading.InstallerUrl == null ? pageHtml : null, winget, out why);
-                                    job.LeadWhy = why;
-                                }
-                                catch (OperationCanceledByUserException) { }
-                                catch (Exception ex) { job.LeadWhy = Http.Describe(ex); Log.Quiet("Instalador de la página oficial", ex); }
-                            }
-                        }
-                        int n = Interlocked.Increment(ref done);
-                        if (n % 10 == 0) ctx.Report("Páginas oficiales: " + n + " de " + jobs.Count + " leídas…");
-                    }
-                });
-                th.IsBackground = true;
-                th.Name = "paginas-" + t;
-                threads.Add(th);
-                th.Start();
+                foreach (var j in again) { j.Error = null; j.Transient = false; }
+                Log.Info("Páginas oficiales: " + Fmt.Plural(again.Count, "no se pudo leer", "no se pudieron leer") + " a tiempo; se reintenta" + (again.Count == 1 ? "" : "n") + " en esta misma búsqueda");
+                ctx.Report("Páginas oficiales: reintentando " + Fmt.Plural(again.Count, "página que no se pudo leer", "páginas que no se pudieron leer") + "…");
+                var later = (deadline > DateTime.UtcNow ? deadline : DateTime.UtcNow) + RetryGrace;
+                RunPass(ctx, again, cache, user, later);
+                int ok = again.FindAll(delegate(Job j) { return j.Reading != null; }).Count;
+                Log.Info("Páginas oficiales: " + ok + " de " + again.Count + " se leyeron al reintentar");
             }
-            foreach (var th in threads) while (!th.Join(500)) if (ctx.CancelRequested) break;
-            ctx.ThrowIfCancelled();
 
             int newer = 0, current = 0, lagging = 0;
             foreach (var job in jobs)
@@ -731,6 +695,70 @@ namespace Actualizador.Updates
                 return r;
             }
             catch (Exception ex) { error = Http.Describe(ex); return null; }
+        }
+
+        /// <summary>2.0.52: tiempo extra, después del plazo de la etapa, para reintentar las páginas que fallaron por la red.</summary>
+        internal static TimeSpan RetryGrace = TimeSpan.FromSeconds(60);
+
+        /// <summary>Lee las páginas de <paramref name="jobs"/> con varios hilos, hasta <paramref name="deadline"/>.</summary>
+        static void RunPass(UpdateContext ctx, List<Job> jobs, Dictionary<string, string> cache, SourceList user, DateTime deadline)
+        {
+            int next = -1, done = 0;
+            var threads = new List<Thread>();
+            for (int t = 0; t < Math.Min(Workers, jobs.Count); t++)
+            {
+                var th = new Thread(delegate()
+                {
+                    ProcessRunner.LowPriorityForThisThread = true;
+                    while (true)
+                    {
+                        int i = Interlocked.Increment(ref next);
+                        if (i >= jobs.Count || ctx.CancelRequested || DateTime.UtcNow > deadline) return;
+                        var job = jobs[i];
+                        job.Started = true;
+                        string pageHtml = null;
+                        foreach (string url in job.Pages)
+                        {
+                            try
+                            {
+                                string html = Fetch(url, cache);
+                                bool mine = url.Equals(user.Find(job.Program.Name) ?? "", StringComparison.OrdinalIgnoreCase);
+                                var r = Evaluate(html, job.Program.Name, job.Program.Publisher, VersionUtil.Parse(job.Program.Version) != null ? job.Program.Version : job.Row.InstalledVersion,
+                                                 job.Strict && !mine, mine, url);
+                                if (r != null) { r.Url = url; job.Reading = r; pageHtml = html; break; }
+                            }
+                            catch (Exception ex) { job.Error = Http.Describe(ex); job.Transient = Http.IsTransient(ex); }
+                        }
+                        // 2.0.17: con una versión nueva, se ubica su instalador para instalarla desde acá (antes se abría la página).
+                        // Si winget conoce el programa, primero por winget-pkgs (mismos interruptores y, si ya está, su SHA-256).
+                        if (FindInstallers && job.Reading != null && !job.Program.Unregistered && !ctx.CancelRequested &&
+                            VersionUtil.IsNewer(job.Reading.Latest, VersionUtil.Parse(job.Program.Version) != null ? job.Program.Version : job.Row.InstalledVersion))
+                        {
+                            var winget = job.Row.ProviderTag as WingetRow;
+                            if (job.Reading.InstallerUrl == null || winget != null)
+                            {
+                                try
+                                {
+                                    string why;
+                                    // Con el enlace directo ya a la vista en la página, sólo se mejora con lo que diga winget-pkgs.
+                                    job.Lead = SiteInstallers.Find(ctx, job.Program, job.Reading.Latest, job.Reading.Url, job.Reading.InstallerUrl == null ? pageHtml : null, winget, out why);
+                                    job.LeadWhy = why;
+                                }
+                                catch (OperationCanceledByUserException) { }
+                                catch (Exception ex) { job.LeadWhy = Http.Describe(ex); Log.Quiet("Instalador de la página oficial", ex); }
+                            }
+                        }
+                        int n = Interlocked.Increment(ref done);
+                        if (n % 10 == 0) ctx.Report("Páginas oficiales: " + n + " de " + jobs.Count + " leídas…");
+                    }
+                });
+                th.IsBackground = true;
+                th.Name = "paginas-" + t;
+                threads.Add(th);
+                th.Start();
+            }
+            foreach (var th in threads) while (!th.Join(500)) if (ctx.CancelRequested) break;
+            ctx.ThrowIfCancelled();
         }
 
         internal static string Fetch(string url, Dictionary<string, string> cache)

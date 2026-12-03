@@ -256,6 +256,8 @@ namespace Actualizador.Updates
             aimp.Product = "AIMP";
             aimp.Name = new Regex(@"^AIMP(?:\s+v?[0-9][0-9.]*)?(?:\s*\((?:x64|x86|64-bit|32-bit)\))?$", RX);
             aimp.Url = "https://www.aimp.ru/?do=download&os=windows";
+            // 2.0.52: la misma página sin «www» (a donde ya apuntan sus enlaces de descarga), por si www.aimp.ru no responde.
+            aimp.MirrorUrls = new[] { "https://aimp.ru/?do=download&os=windows" };
             aimp.InfoUrl = aimp.Url;
             aimp.Domain = "aimp.ru";
             aimp.Feed = VendorFeed.AimpPage;
