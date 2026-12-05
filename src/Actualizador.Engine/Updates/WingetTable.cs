@@ -296,7 +296,7 @@ namespace Actualizador.Updates
                 // La versión puede tener espacios legítimos: AnyDesk se registra como «ad 9.7.15».
                 // Descartar esas filas hacía que el programa no apareciera ni como disponible.
                 if (w.Source.IndexOf(' ') >= 0) continue;
-                w.IdTruncated = w.Id.EndsWith("…") || w.Id.EndsWith("...");
+                w.IdTruncated = w.Id.EndsWith("…", StringComparison.Ordinal) || w.Id.EndsWith("...", StringComparison.Ordinal);
                 output.Add(w);
             }
         }
@@ -316,7 +316,7 @@ namespace Actualizador.Updates
         {
             if (string.IsNullOrEmpty(v)) return false;
             string t = v.TrimEnd();
-            return t.EndsWith("…") || t.EndsWith("...");
+            return t.EndsWith("…", StringComparison.Ordinal) || t.EndsWith("...", StringComparison.Ordinal);
         }
 
         /// <summary>Versión desconocida según winget (en cualquier idioma).</summary>

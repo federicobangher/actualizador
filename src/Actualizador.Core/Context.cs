@@ -7,7 +7,7 @@ namespace Actualizador.Core
     public static class AppInfo
     {
         public const string Name = "Actualizador";
-        public const string Version = "2.0.53";
+        public const string Version = "2.0.54";
         const string BaseTitle = "Actualizador — programas, controladores y Windows";
 
         /// <summary>2.0.47 (pedido del usuario): quién lo hizo, en «Acerca de», en los datos del ejecutable y en «Aplicaciones instaladas».</summary>
@@ -32,7 +32,14 @@ namespace Actualizador.Core
         public static void HardenProcess()
         {
             try { AppDomain.CurrentDomain.SetData("REGEX_DEFAULT_MATCH_TIMEOUT", RegexTimeout); } catch { }
+            // 2.0.54 (auditoría de rendimiento): .NET guarda ya armadas sólo las últimas 15 expresiones de Regex.Match/IsMatch/Replace
+            // (las estáticas). El programa usa unas 70 distintas dentro de bucles (una por programa instalado, por enlace de una página,
+            // por línea de winget): con 15, cada llamada volvía a analizar el patrón y armar su intérprete. Con 256 caben todas.
+            try { if (System.Text.RegularExpressions.Regex.CacheSize < RegexCacheSize) System.Text.RegularExpressions.Regex.CacheSize = RegexCacheSize; } catch { }
         }
+
+        /// <summary>Expresiones regulares estáticas que se guardan ya armadas (2.0.54).</summary>
+        public const int RegexCacheSize = 256;
 
         /// <summary>El título de las ventanas; la versión portable lo dice («… (portable)»).</summary>
         public static string Title { get { return IsPortable ? BaseTitle + " (portable)" : BaseTitle; } }

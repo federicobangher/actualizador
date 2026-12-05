@@ -1191,7 +1191,7 @@ namespace Actualizador.Updates
         {
             if (string.IsNullOrEmpty(uninstall)) return "";
             string u = uninstall.Trim();
-            if (u.StartsWith("\"")) { int q = u.IndexOf('"', 1); u = q > 0 ? u.Substring(1, q - 1) : u.Trim('"'); }
+            if (u.StartsWith("\"", StringComparison.Ordinal)) { int q = u.IndexOf('"', 1); u = q > 0 ? u.Substring(1, q - 1) : u.Trim('"'); }
             else { int e = u.IndexOf(".exe", StringComparison.OrdinalIgnoreCase); if (e > 0) u = u.Substring(0, e + 4); }
             try { return Path.GetDirectoryName(u) ?? ""; } catch { return ""; }
         }
@@ -1233,7 +1233,7 @@ namespace Actualizador.Updates
             if (plan != null) names.AddRange(plan.CoveredNames);
             if (names.Count == 0) names.Add(BaseName(vendorRow.Name));
             var w = other.ProviderTag as WingetRow;
-            bool truncated = w != null && ((w.Name ?? "").EndsWith("…") || (w.Name ?? "").EndsWith("..."));
+            bool truncated = w != null && ((w.Name ?? "").EndsWith("…", StringComparison.Ordinal) || (w.Name ?? "").EndsWith("...", StringComparison.Ordinal));
             foreach (string name in names)
             {
                 if (name.Equals(n, StringComparison.OrdinalIgnoreCase)) return true;
@@ -1249,8 +1249,8 @@ namespace Actualizador.Updates
         internal static string BaseName(string name)
         {
             string n = (name ?? "").Trim().TrimEnd('…');
-            if (n.EndsWith("...")) n = n.Substring(0, n.Length - 3);
-            if (n.EndsWith(" (usuario)")) n = n.Substring(0, n.Length - " (usuario)".Length);
+            if (n.EndsWith("...", StringComparison.Ordinal)) n = n.Substring(0, n.Length - 3);
+            if (n.EndsWith(" (usuario)", StringComparison.Ordinal)) n = n.Substring(0, n.Length - " (usuario)".Length);
             return n.Trim();
         }
 

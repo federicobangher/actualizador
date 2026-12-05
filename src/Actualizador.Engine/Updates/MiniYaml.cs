@@ -48,7 +48,7 @@ namespace Actualizador.Updates
             return ParseBlock(lines, ref pos, lines[0].Indent);
         }
 
-        static bool IsSeqItem(string text) { return text == "-" || text.StartsWith("- "); }
+        static bool IsSeqItem(string text) { return text == "-" || text.StartsWith("- ", StringComparison.Ordinal); }
 
         static object ParseBlock(List<Line> lines, ref int pos, int indent)
         {
@@ -78,12 +78,12 @@ namespace Actualizador.Updates
         static object ValueAfterKey(List<Line> lines, ref int pos, int indent, string rest)
         {
             string v = StripComment(rest).Trim();
-            if (v.StartsWith("|") || v.StartsWith(">"))
+            if (v.StartsWith("|", StringComparison.Ordinal) || v.StartsWith(">", StringComparison.Ordinal))
             {
                 var sb = new StringBuilder();
                 while (pos < lines.Count && lines[pos].Indent > indent)
                 {
-                    if (sb.Length > 0) sb.Append(v.StartsWith(">") ? ' ' : '\n');
+                    if (sb.Length > 0) sb.Append(v.StartsWith(">", StringComparison.Ordinal) ? ' ' : '\n');
                     sb.Append(lines[pos].Text);
                     pos++;
                 }
@@ -180,7 +180,7 @@ namespace Actualizador.Updates
 
         static object Scalar(string v)
         {
-            if (v.StartsWith("[") && v.EndsWith("]"))
+            if (v.StartsWith("[", StringComparison.Ordinal) && v.EndsWith("]", StringComparison.Ordinal))
             {
                 var list = new List<object>();
                 foreach (string part in v.Substring(1, v.Length - 2).Split(','))

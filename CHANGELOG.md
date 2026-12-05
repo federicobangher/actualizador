@@ -1,5 +1,56 @@
 # Cambios
 
+## 2.0.54
+
+Pedido del usuario (05/12/2026): auditoría completa como arquitecto: estructura, errores, vulnerabilidades y «mejorar al máximo el
+rendimiento para que el procesado sea lo más rápido posible».
+
+Rendimiento:
+
+- **Una conexión por servidor, no una por pedido.** En .NET 8, `HttpWebRequest` arma un cliente HTTP nuevo —conexión TCP y negociación
+  TLS nuevas— en cada pedido si hay una verificación de certificados global, si el pedido lleva cookies o si cambia su plazo, y las tres
+  cosas pasaban. Medido: 20 pedidos al mismo servidor abrían 20 conexiones. Una búsqueda hace cientos de consultas a los mismos servidores
+  (winget, GitHub, Catálogo de Microsoft Update, páginas de fabricantes): cada una pagaba ~100-300 ms de negociación (más en equipos viejos
+  y redes lentas) y dejaba un socket esperando. Ahora todo pasa por un cliente compartido (`SocketsHttpHandler`) que reutiliza las
+  conexiones (13 pedidos → 1 conexión, en las pruebas). Las reglas no cambian: HTTPS y dirección permitida en cada salto, redirecciones a
+  mano, cookies sólo entre los saltos de ese pedido (Epic Online Services), el mismo User-Agent por servidor, el proxy de Windows con sus
+  credenciales, el reintento sólo con TLS 1.2 si TLS 1.3 falla y los mismos mensajes de error.
+- **Expresiones regulares guardadas ya armadas.** .NET guarda sólo las últimas 15 de `Regex.Match/IsMatch/Replace`; el programa usa unas
+  70 distintas dentro de bucles (por programa instalado, por enlace de una página, por línea de winget) y las volvía a analizar en cada
+  llamada. Ahora caben 256.
+- **Comparaciones de texto exactas.** 131 `StartsWith`/`EndsWith`/`IndexOf` comparaban según el idioma (ICU), más lento y, con algunos
+  caracteres invisibles, distinto de lo escrito. Ahora comparan exacto (`StringComparison.Ordinal`), que es lo que se quería en todos
+  (direcciones, rutas, salida de winget, HTML). Una prueba revisa que no vuelva a aparecer ninguno.
+- Medido y descartado: calcular el SHA-256 de los instaladores con lecturas de 1 MB en vez de las de .NET ganaba un 4 %: no se cambió.
+
+Seguridad:
+
+- **DLL plantada junto a la portable.** Las funciones nativas de Windows (msi.dll, wintrust.dll, advapi32.dll…) se buscaban también en la
+  carpeta del programa; la portable corre como administrador desde donde se la deje (Descargas, un pendrive), y una DLL con ese nombre
+  puesta ahí se ejecutaba elevada. Ahora se cargan sólo de System32 (en los cinco ensamblados).
+- **Entrega de Actualizador:** además de las rutas que salen de su carpeta, se rechaza la que descomprimida pase de 1 GB (un ZIP de pocos
+  KB puede inflarse hasta llenar el disco) o que traiga un nombre con «:» (en NTFS escribe un flujo escondido). El instalador interno de
+  un ZIP de winget, hasta 4 GB.
+- **Respuestas que se cuelgan:** una respuesta que deja de mandar datos se corta a los 90 s (descargas) o al plazo de la consulta, como
+  antes; ahora con un vigilante propio, que también detecta el caso en que la conexión cerrada parecía el final del archivo.
+- Encabezados de respuesta de hasta 64 KB, como antes (un servidor no puede mandar encabezados sin fin).
+- Sin verificación de certificados global: el diagnóstico (por qué Windows rechazó un certificado) va en el cliente compartido. La
+  decisión sigue siendo la de Windows, sin excepciones.
+
+**Pendiente (lo tiene que hacer Fede en su PC):** `res\claves-de-firma.txt` sigue sin ninguna clave, así que la firma propia de las
+versiones (2.0.46) todavía no está activa: los equipos se actualizan solos con el SHA-256 publicado en el mismo GitHub, que protege de
+descargas dañadas pero no de alguien que entre a la cuenta de GitHub. Para activarla: doble clic en `Firmar.cmd` (la primera vez crea la
+clave con contraseña, guarda el respaldo y sube la clave pública); desde la versión siguiente, los equipos sólo aceptan versiones firmadas.
+
+Pruebas nuevas (Pruebas2054.cs), con un servidor de prueba que mantiene la conexión abierta: conexiones reutilizadas con plazos distintos
+y un POST, cookies entre saltos (y que un pedido nuevo empieza sin ellas), cada salto validado, 404 y 407, una respuesta que se cuelga
+(falla en segundos, con su reintento), pedazos de archivo con Range, TLS 1.2/1.3 y certificados, DLL sólo de System32, expresiones
+guardadas, entrega con «:» o demasiado grande, y comparaciones exactas. Ajustadas las pruebas de la 1.7.0, la 2.0.18 y la 2.0.45 que
+leían el código del transporte viejo.
+
+**No probado en Windows:** compilado y con todas las pruebas pasando en Linux (.NET 8; la red, contra servidores locales). Lo que conviene
+mirar en el primer equipo: una búsqueda completa y una tanda de instalaciones, con un proxy de empresa si lo hay.
+
 ## 2.0.53
 
 Pedido del usuario (03/12/2026): «que tenga una opción de limpieza del registro de todos los programas y drivers que actualice, así

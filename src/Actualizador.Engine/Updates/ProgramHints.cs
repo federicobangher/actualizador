@@ -379,7 +379,7 @@ namespace Actualizador.Updates
         {
             if (programs == null || string.IsNullOrEmpty(name)) return null;
             string n = VendorProvider.BaseName(name);
-            bool truncated = name.TrimEnd().EndsWith("…") || name.TrimEnd().EndsWith("...");
+            bool truncated = name.TrimEnd().EndsWith("…", StringComparison.Ordinal) || name.TrimEnd().EndsWith("...", StringComparison.Ordinal);
             InstalledProgram prefix = null;
             foreach (var p in programs)
             {

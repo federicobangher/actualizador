@@ -518,7 +518,7 @@ namespace Actualizador.Updates
         {
             if (w == null || w.Source.Equals("msstore", StringComparison.OrdinalIgnoreCase)) return null;
             string v = (w.Available ?? "").Trim();
-            if (v.Length == 0 || v.EndsWith("…") || v.EndsWith("...") || VersionUtil.Parse(v) == null || !WingetRules.IsSafeVersion(v)) return null;
+            if (v.Length == 0 || v.EndsWith("…", StringComparison.Ordinal) || v.EndsWith("...", StringComparison.Ordinal) || VersionUtil.Parse(v) == null || !WingetRules.IsSafeVersion(v)) return null;
             return v;
         }
 
@@ -537,7 +537,7 @@ namespace Actualizador.Updates
             string v = m.Groups["v"].Value;
             if (VersionUtil.Parse(v) == null) return null;
             string o = (offered ?? "").Trim();
-            if (o.Length > 0 && !o.EndsWith("…") && !o.EndsWith("...") && VersionUtil.Parse(o) != null && VersionUtil.Compare(v, o) < 0)
+            if (o.Length > 0 && !o.EndsWith("…", StringComparison.Ordinal) && !o.EndsWith("...", StringComparison.Ordinal) && VersionUtil.Parse(o) != null && VersionUtil.Compare(v, o) < 0)
                 return "winget iba a instalar la " + v + ", más vieja que la " + o + " ofrecida";
             if (VersionUtil.Parse(installed) != null && VersionUtil.Compare(v, installed) < 0)
                 return "winget iba a instalar la " + v + ", más vieja que la instalada (" + installed + ")";
@@ -716,7 +716,7 @@ namespace Actualizador.Updates
             {
                 bool reboot = c.Status == UpdateStatus.RequiereReinicio;
                 string done = reboot ? "Actualizada; requiere reiniciar" : "Actualizada correctamente";
-                bool expectedKnown = VersionUtil.Parse(expected) != null && !(expected ?? "").EndsWith("…");
+                bool expectedKnown = VersionUtil.Parse(expected) != null && !(expected ?? "").EndsWith("…", StringComparison.Ordinal);
                 bool beforeKnown = VersionUtil.Parse(before) != null;
                 Predicate<string> reached = delegate(string v) { return VersionUtil.Parse(v) != null && !VersionUtil.IsNewer(expected, v); };
                 // 2.0.25: si el registro ya muestra la versión pedida, alcanza: antes se le preguntaba SIEMPRE a winget («winget list --id»,

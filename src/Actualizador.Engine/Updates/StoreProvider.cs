@@ -345,7 +345,7 @@ namespace Actualizador.Updates
                 var info = app.ProviderTag as AppxInfo;
                 string change;
                 if (info == null || !updated.TryGetValue(info.Name, out change)) continue;
-                int arrow = change.IndexOf(" → ");
+                int arrow = change.IndexOf(" → ", StringComparison.Ordinal);
                 app.InstalledVersion = arrow >= 0 ? change.Substring(arrow + 3) : app.InstalledVersion;
                 app.AvailableVersion = app.InstalledVersion;
                 app.Status = UpdateStatus.Instalada;
@@ -554,7 +554,7 @@ namespace Actualizador.Updates
             s.Package = package;
             s.DisplayName = displayName;
             string text = change ?? "";
-            int arrow = text.IndexOf(" → ");
+            int arrow = text.IndexOf(" → ", StringComparison.Ordinal);
             s.Before = arrow >= 0 ? text.Substring(0, arrow) : "";
             s.After = arrow >= 0 ? text.Substring(arrow + 3) : text;
             return s;

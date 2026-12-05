@@ -23,10 +23,12 @@ namespace Actualizador.Tests
             string raiz = Raiz();
             if (raiz == null) { Check(false, "no se encontró la raíz del repositorio"); return; }
             string http = Leer(raiz, "src/Actualizador.Engine/Updates/Http.cs");
-            Check(http.Contains("var jar = new CookieContainer();") && http.Contains("req.CookieContainer = jar;"), "cada pedido guarda sus cookies entre saltos");
+            // 2.0.54: el transporte es compartido; las cookies se guardan a mano por pedido (prueba de verdad en Pruebas2054).
+            Check(http.Contains("var jar = new CookieContainer();") && http.Contains("KeepCookies(jar, u, set);") && http.Contains("jar.GetCookieHeader(u)"),
+                  "cada pedido guarda sus cookies entre saltos");
             int iJar = http.IndexOf("var jar = new CookieContainer();", StringComparison.Ordinal);
-            int iSend = http.IndexOf("static HttpWebResponse Send(", StringComparison.Ordinal);
-            Check(iJar > iSend, "las cookies son de ese pedido, no de todo el programa");
+            int iSend = http.IndexOf("static Resp Send(", StringComparison.Ordinal);
+            Check(iSend > 0 && iJar > iSend, "las cookies son de ese pedido, no de todo el programa");
             Check(http.Contains("throw new InvalidOperationException(\"demasiadas redirecciones (\" + RedirectSummary("), "el error dice el recorrido");
         }
 

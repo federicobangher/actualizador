@@ -68,7 +68,7 @@ namespace Actualizador.Updates
             string pub = NameKey(WingetRules.NormalizeCompany(publisher));
             string full = NameKey(publisher);
             if (idPub.Length < 3 || pub.Length < 3) return false;
-            return idPub.StartsWith(pub) || pub.StartsWith(idPub) || full.StartsWith(idPub) || idPub.StartsWith(full);
+            return idPub.StartsWith(pub, StringComparison.Ordinal) || pub.StartsWith(idPub, StringComparison.Ordinal) || full.StartsWith(idPub, StringComparison.Ordinal) || idPub.StartsWith(full, StringComparison.Ordinal);
         }
 
         /// <summary>

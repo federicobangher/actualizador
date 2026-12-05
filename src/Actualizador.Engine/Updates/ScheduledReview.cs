@@ -91,7 +91,7 @@ namespace Actualizador.Updates
         public static DayOfWeek? ParseDay(string s)
         {
             string t = (s ?? "").Trim().ToLowerInvariant().Replace("á", "a").Replace("é", "e");
-            if (t.EndsWith("s") && t.Length > 3 && t != "lunes" && t != "martes" && t != "miercoles" && t != "jueves" && t != "viernes") t = t.Substring(0, t.Length - 1);
+            if (t.EndsWith("s", StringComparison.Ordinal) && t.Length > 3 && t != "lunes" && t != "martes" && t != "miercoles" && t != "jueves" && t != "viernes") t = t.Substring(0, t.Length - 1);
             switch (t)
             {
                 case "lunes": case "lun": case "1": case "monday": return DayOfWeek.Monday;

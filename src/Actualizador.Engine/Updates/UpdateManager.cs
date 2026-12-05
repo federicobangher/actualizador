@@ -793,7 +793,7 @@ namespace Actualizador.Updates
         static string BaseName(string name)
         {
             string n = (name ?? "").Trim();
-            if (n.EndsWith(" (usuario)")) n = n.Substring(0, n.Length - " (usuario)".Length);
+            if (n.EndsWith(" (usuario)", StringComparison.Ordinal)) n = n.Substring(0, n.Length - " (usuario)".Length);
             return n;
         }
 

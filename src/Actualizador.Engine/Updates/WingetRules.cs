@@ -33,7 +33,7 @@ namespace Actualizador.Updates
 
         static bool IsSafePackageId(string id)
         {
-            return WingetProvider.IsAsciiId(id) && id.IndexOf('.') > 0 && id.IndexOf("..", StringComparison.Ordinal) < 0 && !id.EndsWith(".");
+            return WingetProvider.IsAsciiId(id) && id.IndexOf('.') > 0 && id.IndexOf("..", StringComparison.Ordinal) < 0 && !id.EndsWith(".", StringComparison.Ordinal);
         }
 
         /// <summary>
@@ -225,7 +225,7 @@ namespace Actualizador.Updates
                 if (i.IsMsi == installedIsMsi) score += 20;
                 if (i.Scope.Length > 0) score += 1;
                 string loc = (i.Locale ?? "").ToLowerInvariant();
-                if (loc.StartsWith("es")) score += 2;
+                if (loc.StartsWith("es", StringComparison.Ordinal)) score += 2;
                 else if (loc.Length == 0 || loc == "en-us") score += 1;
                 if (score > bestScore) { bestScore = score; best = i; bestOther = other && !fromWinget; }
             }

@@ -104,9 +104,9 @@ namespace Actualizador.Updates
                 if (string.IsNullOrEmpty(e)) continue;
                 string n = e.Replace('\\', '/');
                 string file = n.Substring(n.LastIndexOf('/') + 1).ToLowerInvariant();
-                if (!(file.EndsWith(".appx") || file.EndsWith(".msix"))) continue;
+                if (!(file.EndsWith(".appx", StringComparison.Ordinal) || file.EndsWith(".msix", StringComparison.Ordinal))) continue;
                 string stem = file.Substring(0, file.Length - 5);
-                bool byName = stem.EndsWith("_" + a);
+                bool byName = stem.EndsWith("_" + a, StringComparison.Ordinal);
                 bool byFolder = ("/" + n.ToLowerInvariant()).Contains("/" + a + "/") && !Regex.IsMatch(stem, @"_(x64|x86|arm64|arm)$");
                 if ((byName || byFolder) && !list.Contains(e)) list.Add(e);
             }
@@ -159,10 +159,10 @@ namespace Actualizador.Updates
             foreach (string line in o.Split('\n'))
             {
                 string l = line.Trim();
-                if (l.StartsWith("USER-ERR: ") || l.StartsWith("PROV-ERR: ") || l.StartsWith("DEP-ERR: "))
+                if (l.StartsWith("USER-ERR: ", StringComparison.Ordinal) || l.StartsWith("PROV-ERR: ", StringComparison.Ordinal) || l.StartsWith("DEP-ERR: ", StringComparison.Ordinal))
                 {
                     error = l.Substring(l.IndexOf(':') + 1).Trim();
-                    if (l.StartsWith("USER-ERR: ")) break;
+                    if (l.StartsWith("USER-ERR: ", StringComparison.Ordinal)) break;
                 }
             }
             if (error == null) error = "PowerShell no informó el resultado";

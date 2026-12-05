@@ -207,12 +207,12 @@ namespace Actualizador.Updates
         {
             if (u == null || !u.IsAbsoluteUri || u.Scheme != Uri.UriSchemeHttps || !u.IsDefaultPort) return false;
             string h = u.Host.ToLowerInvariant();
-            if (!string.IsNullOrEmpty(Domain) && (h == Domain || h.EndsWith("." + Domain))) return true;
+            if (!string.IsNullOrEmpty(Domain) && (h == Domain || h.EndsWith("." + Domain, StringComparison.Ordinal))) return true;
             if (DownloadPrefixes != null)
                 foreach (string pre in DownloadPrefixes)
                     if (!string.IsNullOrEmpty(pre) && u.AbsoluteUri.StartsWith(pre, StringComparison.OrdinalIgnoreCase) && u.AbsoluteUri.Length > pre.Length) return true;
             // Sólo subdominios de los otros (GitHub redirige a release-assets.githubusercontent.com).
-            if (AlsoDomains != null) foreach (string d in AlsoDomains) if (!string.IsNullOrEmpty(d) && h.EndsWith("." + d)) return true;
+            if (AlsoDomains != null) foreach (string d in AlsoDomains) if (!string.IsNullOrEmpty(d) && h.EndsWith("." + d, StringComparison.Ordinal)) return true;
             return false;
         }
 

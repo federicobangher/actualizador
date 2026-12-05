@@ -102,7 +102,8 @@ namespace Actualizador.Tests
                   "no un dominio parecido");
             Check(Http.DownloaderAgent.Contains(AppInfo.Version), "se identifica con su versión");
             string http = File.ReadAllText(Path.Combine(RaizDelProyecto(), "src/Actualizador.Engine/Updates/Http.cs"));
-            Check(http.Contains("req.UserAgent = UserAgentFor(u);") && !http.Contains("req.UserAgent = UserAgent;"), "cada pedido (páginas, pedazos y descargas) usa el User-Agent de su servidor, en cada salto");
+            Check(http.Contains("msg.Headers.TryAddWithoutValidation(\"User-Agent\", UserAgentFor(u));") && !http.Contains("req.UserAgent = UserAgent;"),
+                  "cada pedido (páginas, pedazos y descargas) usa el User-Agent de su servidor, en cada salto");
         }
 
         static string RaizDelProyecto()

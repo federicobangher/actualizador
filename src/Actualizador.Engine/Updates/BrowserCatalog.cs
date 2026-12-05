@@ -56,7 +56,7 @@ namespace Actualizador.Updates
             if (string.IsNullOrEmpty(name)) return null;
             string n = name.Trim();
             // winget recorta los nombres largos: «Mozilla Firefox (x64 es-…».
-            if ((n.EndsWith("…") || n.EndsWith("...")) && n.StartsWith("Mozilla Firefox", StringComparison.OrdinalIgnoreCase)) return "firefox";
+            if ((n.EndsWith("…", StringComparison.Ordinal) || n.EndsWith("...", StringComparison.Ordinal)) && n.StartsWith("Mozilla Firefox", StringComparison.OrdinalIgnoreCase)) return "firefox";
             if (n.Equals("Google Chrome", StringComparison.OrdinalIgnoreCase)) return "chrome";
             if (n.Equals("Microsoft Edge", StringComparison.OrdinalIgnoreCase)) return "edge";
             if (FirefoxName.IsMatch(n)) return "firefox";
@@ -137,7 +137,7 @@ namespace Actualizador.Updates
             string loc = (p.InstallLocation ?? "").Trim().Trim('"').TrimEnd('\\');
             if (loc.Length > 0) return loc;
             string u = p.UninstallString ?? "";
-            if (u.StartsWith("\"")) { int q = u.IndexOf('"', 1); u = q > 0 ? u.Substring(1, q - 1) : u.Trim('"'); }
+            if (u.StartsWith("\"", StringComparison.Ordinal)) { int q = u.IndexOf('"', 1); u = q > 0 ? u.Substring(1, q - 1) : u.Trim('"'); }
             else { int e = u.IndexOf(".exe", StringComparison.OrdinalIgnoreCase); if (e > 0) u = u.Substring(0, e + 4); }
             // Chrome/Edge: ...\Application\153.0.8010.53\Installer\setup.exe -> ...\Application
             int app = u.IndexOf(@"\Application\", StringComparison.OrdinalIgnoreCase);
@@ -280,7 +280,7 @@ namespace Actualizador.Updates
             if (!u.IsDefaultPort) return false;
             string h = u.Host.ToLowerInvariant();
             foreach (string a in OfficialHosts) if (h == a) return true;
-            foreach (string s in OfficialCdnSuffixes) if (h.EndsWith(s) && h.Length > s.Length) return true;
+            foreach (string s in OfficialCdnSuffixes) if (h.EndsWith(s, StringComparison.Ordinal) && h.Length > s.Length) return true;
             return false;
         }
 

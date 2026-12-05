@@ -566,7 +566,7 @@ namespace Actualizador.Updates
         {
             if (string.IsNullOrEmpty(installed) || string.IsNullOrEmpty(offered)) return false;
             if (installed.Equals(offered, StringComparison.OrdinalIgnoreCase)) return true;
-            if (offered.IndexOf('&') < 0 || offered.EndsWith("&")) return false;
+            if (offered.IndexOf('&') < 0 || offered.EndsWith("&", StringComparison.Ordinal)) return false;
             return installed.Length > offered.Length && installed.StartsWith(offered, StringComparison.OrdinalIgnoreCase) && installed[offered.Length] == '&';
         }
 

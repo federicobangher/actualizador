@@ -470,18 +470,11 @@ namespace Actualizador.Tests
             Check(Http.DescribeCertificateProblem(SslPolicyErrors.RemoteCertificateNameMismatch, null, "").Contains("otro sitio"), "nombre que no coincide");
             Check(Http.DescribeCertificateProblem(SslPolicyErrors.RemoteCertificateNotAvailable, null, "").Contains("no presentó"), "sin certificado");
 
-            // La verificación de certificados que se instala para el diagnóstico decide lo MISMO que .NET sin ella.
-            Http.EnableModernTls();
-            var cb = ServicePointManager.ServerCertificateValidationCallback;
-            Check(cb != null, "diagnóstico de certificados instalado");
-            if (cb != null)
-            {
-                Check(cb(null, null, null, SslPolicyErrors.None), "sin errores: se acepta");
-                Check(!cb(null, null, null, SslPolicyErrors.RemoteCertificateChainErrors), "con errores de cadena: se rechaza");
-                Check(!cb(null, null, null, SslPolicyErrors.RemoteCertificateNameMismatch), "con otro nombre: se rechaza");
-            }
-            Http.EnableModernTls();
-            Check(ServicePointManager.ServerCertificateValidationCallback == cb, "se instala una sola vez");
+            // La verificación de certificados para el diagnóstico decide lo MISMO que .NET sin ella. 2.0.54: va en el cliente compartido,
+            // no global (una global hacía que cada pedido abriera una conexión nueva): ver Pruebas2054.
+            Check(Http.CheckCertificate(null, null, null, SslPolicyErrors.None), "sin errores: se acepta");
+            Check(!Http.CheckCertificate(null, null, null, SslPolicyErrors.RemoteCertificateChainErrors), "con errores de cadena: se rechaza");
+            Check(!Http.CheckCertificate(null, null, null, SslPolicyErrors.RemoteCertificateNameMismatch), "con otro nombre: se rechaza");
         }
     }
 }

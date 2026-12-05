@@ -111,7 +111,7 @@ namespace Actualizador.Updates
             string repo = GitHubRules.RepoOf(value);
             if (repo != null) { value = repo; return SourceKind.GitHub; }
             if (OwnerRepo.IsMatch(value) && value.IndexOf('\\') < 0) return SourceKind.GitHub;
-            if (value.StartsWith("\\\\") || (value.Length >= 3 && char.IsLetter(value[0]) && value[1] == ':' && (value[2] == '\\' || value[2] == '/')) || value.StartsWith("/"))
+            if (value.StartsWith("\\\\", StringComparison.Ordinal) || (value.Length >= 3 && char.IsLetter(value[0]) && value[1] == ':' && (value[2] == '\\' || value[2] == '/')) || value.StartsWith("/", StringComparison.Ordinal))
                 return SourceKind.Folder;
             value = "";
             return SourceKind.None;

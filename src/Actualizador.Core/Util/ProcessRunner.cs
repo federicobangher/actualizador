@@ -368,7 +368,7 @@ namespace Actualizador.Core
         {
             if (string.IsNullOrEmpty(name)) return false;
             string n = name.ToUpperInvariant();
-            return n.StartsWith("COR_") || n.StartsWith("COMPLUS_") || n.StartsWith("DOTNET_") || n.StartsWith("CORECLR_") ||
+            return n.StartsWith("COR_", StringComparison.Ordinal) || n.StartsWith("COMPLUS_", StringComparison.Ordinal) || n.StartsWith("DOTNET_", StringComparison.Ordinal) || n.StartsWith("CORECLR_", StringComparison.Ordinal) ||
                    n == "__COMPAT_LAYER" || n == "PSMODULEPATH";
         }
 

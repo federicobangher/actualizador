@@ -342,7 +342,7 @@ namespace Actualizador.Inventory
                     using (var k = root.OpenSubKey(full, false))
                     {
                         string dn = Reg.Str(k, "DisplayName");
-                        if (!string.IsNullOrEmpty(dn)) a.DisplayName = dn.StartsWith("@") ? Native.ResolveIndirect(dn) : dn;
+                        if (!string.IsNullOrEmpty(dn)) a.DisplayName = dn.StartsWith("@", StringComparison.Ordinal) ? Native.ResolveIndirect(dn) : dn;
                         a.InstallLocation = Reg.Str(k, "PackageRootFolder") ?? "";
                     }
                     a.SignatureKind = a.InstallLocation.IndexOf("SystemApps", StringComparison.OrdinalIgnoreCase) >= 0 ? "System" : "";
@@ -406,12 +406,12 @@ namespace Actualizador.Inventory
                 if (!v.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase)) return v;
                 string res = v.Substring("ms-resource:".Length);
                 string uri;
-                if (res.StartsWith("//")) uri = "ms-resource:" + res;
-                else if (res.StartsWith("/")) uri = "ms-resource://" + a.Name + res;
+                if (res.StartsWith("//", StringComparison.Ordinal)) uri = "ms-resource:" + res;
+                else if (res.StartsWith("/", StringComparison.Ordinal)) uri = "ms-resource://" + a.Name + res;
                 else if (res.Contains("/")) uri = "ms-resource://" + a.Name + "/" + res;
                 else uri = "ms-resource://" + a.Name + "/Resources/" + res;
                 string resolved = Native.ResolveIndirect("@{" + a.FullName + "?" + uri + "}");
-                return resolved != null && !resolved.StartsWith("@{") ? resolved : null;
+                return resolved != null && !resolved.StartsWith("@{", StringComparison.Ordinal) ? resolved : null;
             }
             catch { return null; }
         }

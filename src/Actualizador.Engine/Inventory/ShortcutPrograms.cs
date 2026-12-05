@@ -82,7 +82,7 @@ namespace Actualizador.Inventory
                     if (string.IsNullOrEmpty(basePath)) basePath = AnsiZ(d, start + (int)U32(d, pos + 0x10));
                     if (suffix == null) suffix = AnsiZ(d, start + (int)U32(d, pos + 0x18));
                     if (!string.IsNullOrEmpty(basePath))
-                        local = basePath + (string.IsNullOrEmpty(suffix) ? "" : (basePath.EndsWith("\\") ? "" : "\\") + suffix);
+                        local = basePath + (string.IsNullOrEmpty(suffix) ? "" : (basePath.EndsWith("\\", StringComparison.Ordinal) ? "" : "\\") + suffix);
                 }
                 if (size <= 0) return null;
                 pos = start + size;
@@ -183,7 +183,7 @@ namespace Actualizador.Inventory
         {
             string x = Key(a), y = Key(b);
             if (x.Length < 4 || y.Length < 4) return x.Length > 0 && x == y;
-            return x.StartsWith(y) || y.StartsWith(x);
+            return x.StartsWith(y, StringComparison.Ordinal) || y.StartsWith(x, StringComparison.Ordinal);
         }
 
         /// <summary>Carpeta de un ejecutable que aparece en un valor del registro («"C:\…\x.exe",0», «C:\…\unins000.exe /S»).</summary>
@@ -192,7 +192,7 @@ namespace Actualizador.Inventory
             if (string.IsNullOrEmpty(command)) return null;
             string c = command.Trim();
             string path;
-            if (c.StartsWith("\""))
+            if (c.StartsWith("\"", StringComparison.Ordinal))
             {
                 int end = c.IndexOf('"', 1);
                 if (end <= 1) return null;
@@ -310,8 +310,8 @@ namespace Actualizador.Inventory
                         string parent = NormalizeDir(WinDir(n.TrimEnd('\\')) ?? "");
                         if (parent == null || parent.Split('\\').Length < 4) break;   // «c:\program files\» (3 partes con la final vacía) no
                         string pf = parent.ToLowerInvariant();
-                        if (pf.EndsWith("\\program files\\") || pf.EndsWith("\\program files (x86)\\") || pf.EndsWith("\\programdata\\") ||
-                            pf.EndsWith("\\appdata\\local\\programs\\") || pf.EndsWith("\\appdata\\local\\") || pf.EndsWith("\\appdata\\roaming\\")) break;
+                        if (pf.EndsWith("\\program files\\", StringComparison.Ordinal) || pf.EndsWith("\\program files (x86)\\", StringComparison.Ordinal) || pf.EndsWith("\\programdata\\", StringComparison.Ordinal) ||
+                            pf.EndsWith("\\appdata\\local\\programs\\", StringComparison.Ordinal) || pf.EndsWith("\\appdata\\local\\", StringComparison.Ordinal) || pf.EndsWith("\\appdata\\roaming\\", StringComparison.Ordinal)) break;
                         if (dir.StartsWith(parent, StringComparison.Ordinal)) return true;
                         n = parent;
                     }

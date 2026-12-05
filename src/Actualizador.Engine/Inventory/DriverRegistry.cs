@@ -33,7 +33,7 @@ namespace Actualizador.Inventory
         public static bool IsSafeDeviceId(string deviceId)
         {
             if (string.IsNullOrEmpty(deviceId) || deviceId.Length > 400 || deviceId.IndexOf("..", StringComparison.Ordinal) >= 0) return false;
-            if (deviceId.StartsWith("\\") || deviceId.EndsWith("\\") || deviceId.IndexOf("\\\\", StringComparison.Ordinal) >= 0) return false;
+            if (deviceId.StartsWith("\\", StringComparison.Ordinal) || deviceId.EndsWith("\\", StringComparison.Ordinal) || deviceId.IndexOf("\\\\", StringComparison.Ordinal) >= 0) return false;
             foreach (char ch in deviceId) if (ch < 32 || ch == '/') return false;
             return true;
         }

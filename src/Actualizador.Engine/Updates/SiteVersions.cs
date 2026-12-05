@@ -408,7 +408,7 @@ namespace Actualizador.Updates
         {
             if (u == null || !u.IsAbsoluteUri) return false;
             string h = u.Host.ToLowerInvariant();
-            return h == "github.com" || h.EndsWith(".github.com") || h.EndsWith(".githubusercontent.com");
+            return h == "github.com" || h.EndsWith(".github.com", StringComparison.Ordinal) || h.EndsWith(".githubusercontent.com", StringComparison.Ordinal);
         }
 
         static Uri SafeUri(string url)
@@ -447,7 +447,7 @@ namespace Actualizador.Updates
             if (u.Scheme != Uri.UriSchemeHttps && u.Scheme != Uri.UriSchemeHttp) return false;
             if (u.HostNameType != UriHostNameType.Dns) return false;
             string h = u.Host.ToLowerInvariant();
-            return h.IndexOf('.') > 0 && h != "localhost" && !h.EndsWith(".local") && !h.EndsWith(".lan") && !h.EndsWith(".internal");
+            return h.IndexOf('.') > 0 && h != "localhost" && !h.EndsWith(".local", StringComparison.Ordinal) && !h.EndsWith(".lan", StringComparison.Ordinal) && !h.EndsWith(".internal", StringComparison.Ordinal);
         }
 
         /// <summary>Las páginas a leer: la que indicó el usuario primero; después las que registra el programa.</summary>

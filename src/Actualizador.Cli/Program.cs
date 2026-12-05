@@ -363,7 +363,7 @@ namespace Actualizador.Cli
         static int SaveDiagnostic(Args a, UpdateSession report, List<UpdateCandidate> updates, UpdateContext ctx)
         {
             string target = a.Values.Count == 1 ? a.Values[0] : Environment.CurrentDirectory;
-            string zip = Directory.Exists(target) || target.EndsWith("\\") || target.EndsWith("/")
+            string zip = Directory.Exists(target) || target.EndsWith("\\", StringComparison.Ordinal) || target.EndsWith("/", StringComparison.Ordinal)
                 ? Path.Combine(target, DiagnosticPackage.DefaultFileName(DateTime.Now)) : target;
             try
             {

@@ -61,9 +61,9 @@ namespace Actualizador.Updates
         public static OemVendor Classify(string manufacturer)
         {
             string m = (manufacturer ?? "").Trim().ToLowerInvariant();
-            if (m.StartsWith("dell") || m.StartsWith("alienware")) return OemVendor.Dell;
-            if (m.StartsWith("lenovo")) return OemVendor.Lenovo;
-            if (m == "hp" || m.StartsWith("hp ") || m.StartsWith("hp inc") || m.StartsWith("hewlett")) return OemVendor.HP;
+            if (m.StartsWith("dell", StringComparison.Ordinal) || m.StartsWith("alienware", StringComparison.Ordinal)) return OemVendor.Dell;
+            if (m.StartsWith("lenovo", StringComparison.Ordinal)) return OemVendor.Lenovo;
+            if (m == "hp" || m.StartsWith("hp ", StringComparison.Ordinal) || m.StartsWith("hp inc", StringComparison.Ordinal) || m.StartsWith("hewlett", StringComparison.Ordinal)) return OemVendor.HP;
             return OemVendor.Ninguno;
         }
 

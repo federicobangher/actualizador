@@ -771,8 +771,8 @@ namespace Actualizador.Updates
                 string wn = (w.Name ?? "").Trim();
                 if (wn.Length == 0) continue;
                 string recorte = null;
-                if (wn.EndsWith("…")) recorte = wn.Substring(0, wn.Length - 1).TrimEnd();
-                else if (wn.EndsWith("...")) recorte = wn.Substring(0, wn.Length - 3).TrimEnd();
+                if (wn.EndsWith("…", StringComparison.Ordinal)) recorte = wn.Substring(0, wn.Length - 1).TrimEnd();
+                else if (wn.EndsWith("...", StringComparison.Ordinal)) recorte = wn.Substring(0, wn.Length - 3).TrimEnd();
                 if (recorte != null ? (recorte.Length > 0 && n.StartsWith(recorte, StringComparison.OrdinalIgnoreCase))
                                     : n.Equals(wn, StringComparison.OrdinalIgnoreCase))
                     return true;
@@ -842,8 +842,8 @@ namespace Actualizador.Updates
         public static string TruncatedPrefix(string id)
         {
             string s = (id ?? "").Trim();
-            if (s.EndsWith("…")) s = s.Substring(0, s.Length - 1);
-            else if (s.EndsWith("...")) s = s.Substring(0, s.Length - 3);
+            if (s.EndsWith("…", StringComparison.Ordinal)) s = s.Substring(0, s.Length - 1);
+            else if (s.EndsWith("...", StringComparison.Ordinal)) s = s.Substring(0, s.Length - 3);
             s = s.TrimEnd();
             if (s.Length < 3 || WingetTable.IsLocalId(s)) return null;
             return IsSafeId(s) ? s : null;
@@ -884,8 +884,8 @@ namespace Actualizador.Updates
             string a = (shown ?? "").Trim(), b = (full ?? "").Trim();
             if (a.Equals(b, StringComparison.OrdinalIgnoreCase)) return true;
             string cut = null;
-            if (a.EndsWith("…")) cut = a.Substring(0, a.Length - 1).TrimEnd();
-            else if (a.EndsWith("...")) cut = a.Substring(0, a.Length - 3).TrimEnd();
+            if (a.EndsWith("…", StringComparison.Ordinal)) cut = a.Substring(0, a.Length - 1).TrimEnd();
+            else if (a.EndsWith("...", StringComparison.Ordinal)) cut = a.Substring(0, a.Length - 3).TrimEnd();
             return cut != null && cut.Length > 0 && b.StartsWith(cut, StringComparison.OrdinalIgnoreCase);
         }
 
@@ -926,7 +926,7 @@ namespace Actualizador.Updates
         internal static InstalledProgram FindProgram(List<InstalledProgram> programs, string name, string version)
         {
             if (programs == null || string.IsNullOrEmpty(name)) return null;
-            bool truncated = name.EndsWith("…");
+            bool truncated = name.EndsWith("…", StringComparison.Ordinal);
             string n = name.TrimEnd('…');
             var matches = new List<InstalledProgram>();
             foreach (var p in programs)
@@ -970,7 +970,7 @@ namespace Actualizador.Updates
         /// </summary>
         public static bool IsSafeId(string id)
         {
-            if (string.IsNullOrEmpty(id) || id.Length > 255 || id.EndsWith("…") || id.EndsWith("...")) return false;
+            if (string.IsNullOrEmpty(id) || id.Length > 255 || id.EndsWith("…", StringComparison.Ordinal) || id.EndsWith("...", StringComparison.Ordinal)) return false;
             return SafeIdPattern.IsMatch(id) || WingetIdPattern.IsMatch(id);
         }
 

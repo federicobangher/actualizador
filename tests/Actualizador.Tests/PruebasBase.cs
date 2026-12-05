@@ -447,6 +447,18 @@ namespace Actualizador.Tests
             Run("limpieza del registro: después de instalar y en todo el equipo", TestLimpiezaAlTerminar2053);
             Run("limpieza del registro: ventana, confirmación y consola", TestLimpiezaEnLaVentanaYLaConsola2053);
             Run("versión 2.0.53", TestVersion2053);
+            // --- 2.0.54 (Pruebas2054.cs)
+            Run("red: una conexión por servidor, no una por pedido", TestConexionesReutilizadas2054);
+            Run("red: cookies entre los saltos de un pedido (Epic), cada salto validado", TestCookiesEntreSaltos2054);
+            Run("red: errores HTTP (404, 407) con el mismo mensaje", TestErroresHttp2054);
+            Run("red: una respuesta que deja de enviar datos no cuelga la búsqueda", TestLecturaColgada2054);
+            Run("red: pedazo de un archivo (Range) y Content-Disposition", TestPedazoDeArchivo2054);
+            Run("red: sin verificación de certificados global; sólo TLS 1.2 y 1.3", TestSinVerificacionGlobal2054);
+            Run("seguridad: funciones nativas sólo de System32 (DLL plantada junto a la portable)", TestDllSoloDeSystem322054);
+            Run("rendimiento: expresiones regulares guardadas ya armadas", TestExpresionesGuardadas2054);
+            Run("seguridad: entrega con nombres «:» o que ocupa demasiado descomprimida", TestZipDeEntregaSeguro2054);
+            Run("comparaciones de texto ordinales (sin depender del idioma)", TestComparacionesOrdinales2054);
+            Run("versión 2.0.54", TestVersion2054);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

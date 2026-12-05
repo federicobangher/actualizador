@@ -336,8 +336,8 @@ namespace Actualizador.Updates
         {
             if (u == null) return UserAgent;
             string h = u.Host.ToLowerInvariant();
-            bool sourceForge = h == "sourceforge.net" || h.EndsWith(".sourceforge.net") || h == "sf.net" || h.EndsWith(".sf.net") ||
-                               h == "sourceforge.io" || h.EndsWith(".sourceforge.io");
+            bool sourceForge = h == "sourceforge.net" || h.EndsWith(".sourceforge.net", StringComparison.Ordinal) || h == "sf.net" || h.EndsWith(".sf.net", StringComparison.Ordinal) ||
+                               h == "sourceforge.io" || h.EndsWith(".sourceforge.io", StringComparison.Ordinal);
             return sourceForge ? DownloaderAgent : UserAgent;
         }
 
@@ -389,29 +389,69 @@ namespace Actualizador.Updates
             return u != null && u.IsAbsoluteUri && u.Scheme == Uri.UriSchemeHttps && u.IsDefaultPort && u.Host.Length > 0;
         }
 
-        static HttpWebRequest Create(Uri u, int timeoutMs, Func<Uri, bool> allowed)
+        // ================================================================== Transporte (2.0.54)
+        //
+        // 2.0.54 (auditoría de rendimiento): en .NET 8, HttpWebRequest arma un HttpClient NUEVO —conexión TCP y negociación TLS nuevas—
+        // en cada pedido si hay una verificación de certificados global, si el pedido lleva CookieContainer o si cambia su plazo; las tres
+        // cosas pasaban acá. Medido: 20 pedidos al mismo servidor abrían 20 conexiones (con esto, 1). En una búsqueda son cientos de
+        // pedidos a los mismos servidores (winget, GitHub, catálogo de Microsoft, fabricantes): cada uno pagaba ~100-300 ms de
+        // negociación y dejaba un socket esperando al recolector. Ahora hay un cliente compartido (conexiones reutilizadas), los plazos
+        // son de cada pedido, las cookies se manejan a mano (sólo entre los saltos de ESE pedido, como antes) y el diagnóstico de
+        // certificados va en el propio cliente. Las reglas no cambian: HTTPS y dirección permitida en CADA salto, redirecciones a mano.
+
+        /// <summary>Lo que se pide (el transporte es compartido: nada se configura sobre un objeto por pedido).</summary>
+        internal sealed class Req
         {
-            if (!allowed(u)) throw new InvalidOperationException("dirección no permitida: " + u.Host);
-            var req = (HttpWebRequest)WebRequest.Create(u);
-            req.Timeout = timeoutMs;
-            req.ReadWriteTimeout = Math.Min(timeoutMs, 120000);
-            // «Mozilla/5.0 (compatible; …)»: algunos sitios de fabricantes detrás de una CDN con
-            // protección contra bots rechazan lo que no empieza así. Igual se identifica como Actualizador.
-            req.UserAgent = UserAgentFor(u);
-            req.AllowAutoRedirect = false;   // cada salto se valida acá (HTTPS y dominio permitido)
-            // Proxy de la empresa que pide usuario: se le presentan las credenciales de Windows, como hacen el
-            // navegador y winget. Sin esto cada consulta terminaba en «407» y en esas redes no se verificaba nada.
-            try { if (req.Proxy != null && req.Proxy.Credentials == null) req.Proxy.Credentials = CredentialCache.DefaultCredentials; }
-            catch (Exception qx) { Log.Quiet("Credenciales del proxy", qx); }
-            req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
-            return req;
+            public string Method = "GET";
+            public string Accept;
+            public string AcceptLanguage;
+            public byte[] Body;
+            public string ContentType;
+            /// <summary>Encabezado Range: desde (-1 = sin Range) y hasta (-1 = hasta el final).</summary>
+            public long RangeFrom = -1, RangeTo = -1;
+            public string IfRange;
+            /// <summary>Los bytes tal cual, sin descomprimir (descargas y pedazos de archivos).</summary>
+            public bool Raw;
+
+            /// <summary>Un POST redirigido con 301/302/303 sigue como GET, sin cuerpo (como los navegadores).</summary>
+            public Req AsGet()
+            {
+                return new Req { Accept = Accept, AcceptLanguage = AcceptLanguage, RangeFrom = RangeFrom, RangeTo = RangeTo, IfRange = IfRange, Raw = Raw };
+            }
         }
 
-        /// <summary>
-        /// Sigue las redirecciones a mano, validando CADA salto: con la redirección automática sólo
-        /// se podía revisar el destino final, y un salto intermedio por HTTP sin cifrar dejaba que
-        /// alguien en la red eligiera el siguiente destino.
-        /// </summary>
+        /// <summary>Una respuesta ya recibida (encabezados); el cuerpo se lee con <see cref="GetResponseStream"/>.</summary>
+        internal sealed class Resp : IDisposable
+        {
+            public int StatusCode;
+            public string StatusDescription = "";
+            /// <summary>La dirección pedida en este salto (no hay redirección automática).</summary>
+            public Uri ResponseUri;
+            public long ContentLength = -1;
+            internal Func<string, string> HeaderLookup;
+            internal Func<Stream> OpenStream;
+            internal IDisposable Owner;
+            int disposed;
+
+            /// <summary>El valor de un encabezado (varios, separados por coma), o null.</summary>
+            public string Header(string name) { return HeaderLookup != null ? HeaderLookup(name) : null; }
+
+            public Stream GetResponseStream() { return OpenStream(); }
+
+            public void Dispose()
+            {
+                if (System.Threading.Interlocked.Exchange(ref disposed, 1) == 1) return;
+                try { if (Owner != null) Owner.Dispose(); } catch (Exception qx) { Log.Quiet("Cerrar la respuesta", qx); }
+            }
+        }
+
+        /// <summary>Falla del transporte antes de tener una respuesta (DNS, conexión, TLS, plazo).</summary>
+        sealed class TransportFailure : Exception
+        {
+            public readonly WebExceptionStatus Status;
+            public TransportFailure(WebExceptionStatus status, Exception inner) : base(status.ToString(), inner) { Status = status; }
+        }
+
         /// <summary>
         /// 2.0.45 (captura del usuario, 26/11/2026 20:55): Epic Online Services 5.8.0 «Reinstalación cancelada: demasiadas redirecciones».
         /// Su dirección de descarga (onlineservices.epicgames.com/api/cosmos/sdk/download) redirige poniendo una cookie y espera recibirla
@@ -421,46 +461,299 @@ namespace Actualizador.Updates
         /// </summary>
         public const int MaxHops = 12;
 
-        static HttpWebResponse Send(string url, int timeoutMs, Func<Uri, bool> allowed, Action<HttpWebRequest> prepare)
+        /// <summary>
+        /// Sigue las redirecciones a mano, validando CADA salto: con la redirección automática sólo se podía revisar el destino final, y
+        /// un salto intermedio por HTTP sin cifrar dejaba que alguien en la red eligiera el siguiente destino.
+        /// </summary>
+        static Resp Send(string url, int timeoutMs, Func<Uri, bool> allowed, Req r)
         {
             var u = new Uri(url);
+            // Las cookies son de ESTE pedido, entre sus saltos (Epic Online Services redirige poniendo una y la espera en el salto siguiente).
             var jar = new CookieContainer();
             var path = new List<string>();
             for (int hop = 0; hop <= MaxHops; hop++)
             {
-                var req = Create(u, timeoutMs, allowed);
-                req.CookieContainer = jar;
-                HttpWebResponse resp;
+                if (!allowed(u)) throw new InvalidOperationException("dirección no permitida: " + u.Host);
+                Resp resp;
                 var sw = Stopwatch.StartNew();
-                // prepare va dentro del try: en un POST escribe el cuerpo, y eso ya conecta (y puede fallar).
-                try { if (prepare != null) prepare(req); resp = (HttpWebResponse)req.GetResponse(); }
-                catch (WebException we)
+                try { resp = SendOnce(u, r, timeoutMs, jar); }
+                catch (TransportFailure tf) { throw Explain(tf.Status, tf.InnerException ?? tf, u, sw.Elapsed); }
+                MarkReached(u.Host);   // respondió (aunque sea con un error): hay red hasta él
+                if (!IsRedirect(resp.StatusCode))
                 {
-                    resp = we.Response as HttpWebResponse;
-                    if (resp != null) MarkReached(u.Host);      // respondió (aunque sea con un error): hay red hasta él
-                    if (resp == null || !IsRedirect(resp.StatusCode))
-                    {
-                        var failure = Explain(we, u, sw.Elapsed);
-                        if (resp != null) resp.Close();
-                        throw failure;
-                    }
+                    if (resp.StatusCode < 400) return resp;
+                    var failure = ExplainStatus(resp.StatusCode, resp.StatusDescription, u);
+                    resp.Dispose();
+                    throw failure;
                 }
-                MarkReached(u.Host);
-                if (!IsRedirect(resp.StatusCode)) return resp;
-                string location = resp.Headers[HttpResponseHeader.Location];
-                int code = (int)resp.StatusCode;
-                resp.Close();
+                string location = resp.Header("Location");
+                int code = resp.StatusCode;
+                resp.Dispose();
                 if (string.IsNullOrEmpty(location)) throw new InvalidOperationException("redirección sin destino");
                 var next = new Uri(u, location);
                 path.Add(code + " " + u.Host);
                 if (!allowed(next)) throw new InvalidOperationException("redirección a un sitio no permitido: " + next.Scheme + "://" + next.Host);
-                // Un POST redirigido con 301/302/303 sigue como GET, sin cuerpo (como los navegadores);
-                // antes se volvía a mandar el formulario a la página de destino. 307/308 conservan el POST.
-                if (req.Method == "POST" && (code == 301 || code == 302 || code == 303)) prepare = null;
+                // Un POST redirigido con 301/302/303 sigue como GET, sin cuerpo; 307/308 conservan el POST.
+                if (r.Method == "POST" && (code == 301 || code == 302 || code == 303)) r = r.AsGet();
                 u = next;
             }
             Log.Warn("Demasiadas redirecciones desde " + SafeHost(url) + ": " + string.Join(" → ", path.ToArray()) + " → " + u.Host);
             throw new InvalidOperationException("demasiadas redirecciones (" + RedirectSummary(path, u.Host) + ")");
+        }
+
+        /// <summary>Guarda las cookies que puso el servidor (sólo para su dominio; una mal formada se ignora).</summary>
+        static void KeepCookies(CookieContainer jar, Uri u, IEnumerable<string> setCookies)
+        {
+            if (jar == null || setCookies == null) return;
+            foreach (string c in setCookies)
+            {
+                if (string.IsNullOrEmpty(c)) continue;
+                try { jar.SetCookies(u, c); }
+                catch (CookieException qx) { Log.Quiet("Cookie inválida de " + u.Host, qx); }
+            }
+        }
+
+#if NET8_0_OR_GREATER
+        static readonly object clientGate = new object();
+        static System.Net.Http.HttpClient textClient, rawClient;
+        static bool clientsTls12Only;
+
+        /// <summary>
+        /// El cliente compartido (uno que descomprime, para páginas y consultas; otro que no, para descargas y pedazos de archivos).
+        /// Si se pasa a «sólo TLS 1.2» (<see cref="TryTls12Fallback"/>) se arman de nuevo: pasa una vez por ejecución como mucho, y los
+        /// anteriores no se cierran porque puede haber descargas en curso con ellos.
+        /// </summary>
+        static System.Net.Http.HttpClient Client(bool raw)
+        {
+            lock (clientGate)
+            {
+                bool tls12Only = tls13Disabled || !SupportsTls13(OsBuild);
+                if (textClient == null || clientsTls12Only != tls12Only)
+                {
+                    textClient = NewClient(true, tls12Only);
+                    rawClient = NewClient(false, tls12Only);
+                    clientsTls12Only = tls12Only;
+                }
+                return raw ? rawClient : textClient;
+            }
+        }
+
+        static System.Net.Http.HttpClient NewClient(bool decompress, bool tls12Only)
+        {
+            var h = new System.Net.Http.SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,             // cada salto se valida acá (HTTPS y dominio permitido)
+                UseCookies = false,                    // las cookies se manejan por pedido (KeepCookies)
+                AutomaticDecompression = decompress ? DecompressionMethods.GZip | DecompressionMethods.Deflate : DecompressionMethods.None,
+                // Las conexiones se renuevan cada 5 minutos: si cambia el DNS de un servidor (CDN), se usa la dirección nueva.
+                PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+                PooledConnectionIdleTimeout = TimeSpan.FromSeconds(60),
+                ConnectTimeout = TimeSpan.FromMilliseconds(ConnectTimeoutMs),
+                MaxResponseHeadersLength = 64,         // KB (lo mismo que HttpWebRequest): un servidor no puede mandar encabezados sin fin
+                // Proxy de la empresa que pide usuario: se le presentan las credenciales de Windows, como hacen el navegador y winget.
+                UseProxy = true,
+                DefaultProxyCredentials = CredentialCache.DefaultCredentials,
+            };
+            // Sólo TLS 1.2 y 1.3 (1.3 donde Windows lo trae): nunca SSL 3.0, TLS 1.0 ni 1.1, aunque Windows los tenga activados.
+            h.SslOptions.EnabledSslProtocols = tls12Only
+                ? System.Security.Authentication.SslProtocols.Tls12
+                : System.Security.Authentication.SslProtocols.Tls12 | System.Security.Authentication.SslProtocols.Tls13;
+            // Decide lo mismo que Windows (sólo sin errores) y anota el motivo del rechazo para el mensaje.
+            h.SslOptions.RemoteCertificateValidationCallback = CheckCertificate;
+            return new System.Net.Http.HttpClient(h, true) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+        }
+
+        static Resp SendOnce(Uri u, Req r, int timeoutMs, CookieContainer jar)
+        {
+            var msg = new System.Net.Http.HttpRequestMessage(r.Method == "POST" ? System.Net.Http.HttpMethod.Post : System.Net.Http.HttpMethod.Get, u);
+            // «Mozilla/5.0 (compatible; …)»: algunos sitios detrás de una CDN con protección contra bots rechazan lo que no empieza así.
+            msg.Headers.TryAddWithoutValidation("User-Agent", UserAgentFor(u));
+            if (!string.IsNullOrEmpty(r.Accept)) msg.Headers.TryAddWithoutValidation("Accept", r.Accept);
+            if (!string.IsNullOrEmpty(r.AcceptLanguage)) msg.Headers.TryAddWithoutValidation("Accept-Language", r.AcceptLanguage);
+            if (r.RangeFrom >= 0) msg.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(r.RangeFrom, r.RangeTo >= 0 ? (long?)r.RangeTo : null);
+            if (!string.IsNullOrEmpty(r.IfRange)) msg.Headers.TryAddWithoutValidation("If-Range", r.IfRange);
+            string cookies = jar != null ? jar.GetCookieHeader(u) : "";
+            if (!string.IsNullOrEmpty(cookies)) msg.Headers.TryAddWithoutValidation("Cookie", cookies);
+            if (r.Method == "POST")
+            {
+                msg.Content = new System.Net.Http.ByteArrayContent(r.Body ?? new byte[0]);
+                if (!string.IsNullOrEmpty(r.ContentType)) msg.Content.Headers.TryAddWithoutValidation("Content-Type", r.ContentType);
+            }
+            System.Net.Http.HttpResponseMessage resp;
+            using (var cts = new System.Threading.CancellationTokenSource(Math.Max(1, timeoutMs)))
+            {
+                try { resp = Client(r.Raw).Send(msg, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, cts.Token); }
+                catch (OperationCanceledException oce) { msg.Dispose(); throw new TransportFailure(WebExceptionStatus.Timeout, oce); }
+                catch (System.Net.Http.HttpRequestException hre) { msg.Dispose(); throw new TransportFailure(StatusOf(hre, u.Host), hre); }
+            }
+            IEnumerable<string> set;
+            if (resp.Headers.TryGetValues("Set-Cookie", out set)) KeepCookies(jar, u, set);
+            var result = new Resp
+            {
+                StatusCode = (int)resp.StatusCode,
+                StatusDescription = resp.ReasonPhrase ?? "",
+                ResponseUri = u,
+                ContentLength = resp.Content.Headers.ContentLength ?? -1,
+                Owner = new Pair(resp, msg),
+            };
+            result.HeaderLookup = delegate(string name)
+            {
+                IEnumerable<string> v;
+                if (resp.Headers.TryGetValues(name, out v) || resp.Content.Headers.TryGetValues(name, out v)) return string.Join(", ", v);
+                return null;
+            };
+            result.OpenStream = delegate { return resp.Content.ReadAsStream(); };
+            return result;
+        }
+
+        sealed class Pair : IDisposable
+        {
+            readonly IDisposable a, b;
+            public Pair(IDisposable a, IDisposable b) { this.a = a; this.b = b; }
+            public void Dispose() { try { a.Dispose(); } finally { b.Dispose(); } }
+        }
+
+        /// <summary>
+        /// El tipo de falla de HttpClient. Una negociación TLS fallida es «certificado» si se anotó un problema con el certificado de ese
+        /// servidor y, si no, «canal seguro» (lo que habilita el reintento sólo con TLS 1.2).
+        /// </summary>
+        static WebExceptionStatus StatusOf(Exception ex, string host)
+        {
+            var hre = ex as System.Net.Http.HttpRequestException;
+            if (hre != null && hre.HttpRequestError == System.Net.Http.HttpRequestError.SecureConnectionError)
+            {
+                bool certificate;
+                lock (certificateProblems) certificate = certificateProblems.ContainsKey(host ?? "");
+                return certificate ? WebExceptionStatus.TrustFailure : WebExceptionStatus.SecureChannelFailure;
+            }
+            var s = StatusFromChain(ex);
+            return s == WebExceptionStatus.UnknownError ? WebExceptionStatus.ConnectFailure : s;
+        }
+#else
+        // .NET Framework 4.8 (sólo la verificación en Linux con Mono; la entrega es .NET 8): HttpWebRequest, con las mismas reglas.
+        static Resp SendOnce(Uri u, Req r, int timeoutMs, CookieContainer jar)
+        {
+            var req = (HttpWebRequest)WebRequest.Create(u);
+            req.Timeout = timeoutMs;
+            req.ReadWriteTimeout = Math.Min(timeoutMs, 120000);
+            req.UserAgent = UserAgentFor(u);
+            req.AllowAutoRedirect = false;
+            req.CookieContainer = jar;
+            try { if (req.Proxy != null && req.Proxy.Credentials == null) req.Proxy.Credentials = CredentialCache.DefaultCredentials; }
+            catch (Exception qx) { Log.Quiet("Credenciales del proxy", qx); }
+            req.AutomaticDecompression = r.Raw ? DecompressionMethods.None : DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            if (!string.IsNullOrEmpty(r.Accept)) req.Accept = r.Accept;
+            if (!string.IsNullOrEmpty(r.AcceptLanguage)) req.Headers[HttpRequestHeader.AcceptLanguage] = r.AcceptLanguage;
+            if (r.RangeFrom >= 0) { if (r.RangeTo >= 0) req.AddRange(r.RangeFrom, r.RangeTo); else req.AddRange(r.RangeFrom); }
+            if (!string.IsNullOrEmpty(r.IfRange)) req.Headers[HttpRequestHeader.IfRange] = r.IfRange;
+            HttpWebResponse resp;
+            try
+            {
+                if (r.Method == "POST")
+                {
+                    byte[] data = r.Body ?? new byte[0];
+                    req.Method = "POST";
+                    req.ServicePoint.Expect100Continue = false;
+                    req.ContentType = r.ContentType;
+                    req.ContentLength = data.Length;
+                    using (var s = req.GetRequestStream()) s.Write(data, 0, data.Length);
+                }
+                resp = (HttpWebResponse)req.GetResponse();
+            }
+            catch (WebException we)
+            {
+                resp = we.Response as HttpWebResponse;
+                if (resp == null) throw new TransportFailure(EffectiveStatus(we), we);
+            }
+            var hr = resp;
+            return new Resp
+            {
+                StatusCode = (int)hr.StatusCode,
+                StatusDescription = hr.StatusDescription ?? "",
+                ResponseUri = hr.ResponseUri ?? u,
+                ContentLength = hr.ContentLength,
+                Owner = hr,
+                HeaderLookup = delegate(string name) { return hr.Headers[name]; },
+                OpenStream = delegate { return hr.GetResponseStream(); },
+            };
+        }
+#endif
+
+        static readonly Stopwatch clock = Stopwatch.StartNew();
+
+        /// <summary>
+        /// El cuerpo de la respuesta con un plazo por lectura: si durante <c>stallMs</c> no llega ningún byte, se cierra la respuesta y la
+        /// lectura falla como «se colgó» (Timeout). Lo hacía ReadWriteTimeout de HttpWebRequest; el cliente compartido no lo tiene.
+        /// </summary>
+        internal sealed class WatchedStream : Stream
+        {
+            readonly Stream inner;
+            readonly IDisposable owner;
+            readonly int stallMs;
+            readonly System.Threading.Timer timer;
+            long lastMs;
+            int reading;
+            int stalled;
+
+            public WatchedStream(Stream inner, IDisposable owner, int stallMs)
+            {
+                this.inner = inner;
+                this.owner = owner;
+                this.stallMs = Math.Max(1, stallMs);
+                lastMs = clock.ElapsedMilliseconds;
+                int period = Math.Max(50, Math.Min(1000, this.stallMs / 4));
+                timer = new System.Threading.Timer(Check, null, period, period);
+            }
+
+            void Check(object state)
+            {
+                if (System.Threading.Volatile.Read(ref reading) == 0) return;
+                if (clock.ElapsedMilliseconds - System.Threading.Interlocked.Read(ref lastMs) < stallMs) return;
+                if (System.Threading.Interlocked.Exchange(ref stalled, 1) == 1) return;
+                try { owner.Dispose(); } catch (Exception qx) { Log.Quiet("Cerrar una respuesta colgada", qx); }
+            }
+
+            public bool Stalled { get { return System.Threading.Volatile.Read(ref stalled) == 1; } }
+
+            Exception StallFailure(Exception inner2)
+            {
+                return new IOException("no llegaron datos durante " + (stallMs / 1000) + " s", new TimeoutException("plazo de lectura agotado", inner2));
+            }
+
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                System.Threading.Interlocked.Exchange(ref lastMs, clock.ElapsedMilliseconds);
+                System.Threading.Volatile.Write(ref reading, 1);
+                int n;
+                try { n = inner.Read(buffer, offset, count); }
+                catch (Exception ex) when (Stalled) { throw StallFailure(ex); }
+                finally { System.Threading.Volatile.Write(ref reading, 0); }
+                // Cerrada por el plazo, la lectura puede terminar «bien» con 0 bytes: no es el final del archivo.
+                if (Stalled) throw StallFailure(null);
+                return n;
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) { timer.Dispose(); inner.Dispose(); }
+                base.Dispose(disposing);
+            }
+
+            public override bool CanRead { get { return true; } }
+            public override bool CanSeek { get { return false; } }
+            public override bool CanWrite { get { return false; } }
+            public override long Length { get { throw new NotSupportedException(); } }
+            public override long Position { get { throw new NotSupportedException(); } set { throw new NotSupportedException(); } }
+            public override void Flush() { }
+            public override long Seek(long offset, SeekOrigin origin) { throw new NotSupportedException(); }
+            public override void SetLength(long value) { throw new NotSupportedException(); }
+            public override void Write(byte[] buffer, int offset, int count) { throw new NotSupportedException(); }
+        }
+
+        /// <summary>El cuerpo de la respuesta, con el plazo sin datos.</summary>
+        static Stream BodyOf(Resp resp, int stallMs)
+        {
+            return new WatchedStream(resp.GetResponseStream(), resp, stallMs);
         }
 
         /// <summary>«onlineservices.epicgames.com → cdn… (x3)»: los dominios por los que pasó, sin repetir seguidos ni mostrar direcciones completas.</summary>
@@ -481,9 +774,8 @@ namespace Actualizador.Updates
             return string.Join(" → ", parts.ToArray());
         }
 
-        static bool IsRedirect(HttpStatusCode c)
+        static bool IsRedirect(int n)
         {
-            int n = (int)c;
             return n == 301 || n == 302 || n == 303 || n == 307 || n == 308;
         }
 
@@ -560,15 +852,14 @@ namespace Actualizador.Updates
             byte[] data = Encoding.ASCII.GetBytes(body ?? "");
             return WithRetries(url, timeoutMs, delegate(int t)
             {
-                return ReadText(url, t, allowed, delegate(HttpWebRequest req)
+                // Sin la espera de «100 Continue» antes del cuerpo.
+                return ReadText(url, t, allowed, new Req
                 {
-                    req.Method = "POST";
-                    req.ServicePoint.Expect100Continue = false;    // sin la espera de «100 Continue» antes del cuerpo
-                    req.ContentType = "application/x-www-form-urlencoded";
-                    req.Accept = "text/html";
-                    req.Headers[HttpRequestHeader.AcceptLanguage] = "en-US,en;q=0.8";
-                    req.ContentLength = data.Length;
-                    using (var s = req.GetRequestStream()) s.Write(data, 0, data.Length);
+                    Method = "POST",
+                    ContentType = "application/x-www-form-urlencoded",
+                    Accept = "text/html",
+                    AcceptLanguage = "en-US,en;q=0.8",
+                    Body = data,
                 });
             });
         }
@@ -607,22 +898,18 @@ namespace Actualizador.Updates
 
         static RangeResult GetRangeOnce(string url, long from, int count, int timeoutMs, Func<Uri, bool> allowed)
         {
-            using (var resp = Send(url, timeoutMs, allowed, delegate(HttpWebRequest req)
-            {
-                req.AutomaticDecompression = DecompressionMethods.None;   // los bytes tal cual: el pedazo es del archivo, no de su versión comprimida
-                req.Accept = "*/*";
-                req.AddRange(from, from + count - 1);
-            }))
+            // Los bytes tal cual (Raw): el pedazo es del archivo, no de su versión comprimida.
+            using (var resp = Send(url, timeoutMs, allowed, new Req { Raw = true, Accept = "*/*", RangeFrom = from, RangeTo = from + count - 1 }))
             {
                 var r = new RangeResult();
                 r.Final = resp.ResponseUri;
-                try { r.Disposition = resp.Headers["Content-Disposition"]; } catch { r.Disposition = null; }
+                r.Disposition = resp.Header("Content-Disposition");
                 long skip = 0;
                 int code = (int)resp.StatusCode;
                 long start, total;
                 if (code == 206)
                 {
-                    if (!ParseContentRange(resp.Headers[HttpResponseHeader.ContentRange], out start, out total) || start != from)
+                    if (!ParseContentRange(resp.Header("Content-Range"), out start, out total) || start != from)
                         throw new InvalidDataException(r.Final.Host + " devolvió otro pedazo del archivo");
                     r.Partial = true;
                     r.Total = total;
@@ -635,7 +922,7 @@ namespace Actualizador.Updates
                 }
                 else throw new InvalidDataException(r.Final.Host + " respondió " + code);
                 var ms = new MemoryStream();
-                using (var s = resp.GetResponseStream())
+                using (var s = BodyOf(resp, Math.Min(timeoutMs, 120000)))
                 {
                     byte[] buf = new byte[65536];
                     while (ms.Length < count)
@@ -656,18 +943,15 @@ namespace Actualizador.Updates
 
         static string GetStringOnce(string url, int timeoutMs, Func<Uri, bool> allowed, string accept)
         {
-            return ReadText(url, timeoutMs, allowed, delegate(HttpWebRequest req)
-            {
-                req.Accept = accept;
-                req.Headers[HttpRequestHeader.AcceptLanguage] = "en-US,en;q=0.8";   // textos en inglés: estables para leer
-            });
+            // Textos en inglés: estables para leer.
+            return ReadText(url, timeoutMs, allowed, new Req { Accept = accept, AcceptLanguage = "en-US,en;q=0.8" });
         }
 
-        static string ReadText(string url, int timeoutMs, Func<Uri, bool> allowed, Action<HttpWebRequest> prepare)
+        static string ReadText(string url, int timeoutMs, Func<Uri, bool> allowed, Req request)
         {
-            using (var resp = Send(url, timeoutMs, allowed, prepare))
+            using (var resp = Send(url, timeoutMs, allowed, request))
             {
-                using (var s = resp.GetResponseStream())
+                using (var s = BodyOf(resp, Math.Min(timeoutMs, 120000)))
                 using (var sr = new StreamReader(s, Encoding.UTF8))
                 {
                     var sb = new StringBuilder();
@@ -724,24 +1008,20 @@ namespace Actualizador.Updates
                     {
                         long from = done;
                         string ifRange = validator;
-                        using (var resp = Send(url, ConnectTimeoutMs, allowed, delegate(HttpWebRequest req)
+                        // Con Range hacen falta los bytes tal cual (Raw). Si el archivo cambió en el servidor (otra compilación en el mismo
+                        // enlace), con If-Range responde el archivo nuevo entero en vez de pegar sus bytes al viejo.
+                        using (var resp = Send(url, ConnectTimeoutMs, allowed, new Req
                         {
-                            req.ReadWriteTimeout = StallTimeoutMs;
-                            req.AutomaticDecompression = DecompressionMethods.None;   // con Range hacen falta los bytes tal cual
-                            if (from > 0)
-                            {
-                                req.AddRange(from);
-                                // Si el archivo cambió en el servidor (otra compilación en el mismo enlace), con
-                                // If-Range responde el archivo nuevo entero en vez de pegar sus bytes al viejo.
-                                if (!string.IsNullOrEmpty(ifRange)) req.Headers[HttpRequestHeader.IfRange] = ifRange;
-                            }
+                            Raw = true,
+                            RangeFrom = from > 0 ? from : -1,
+                            IfRange = from > 0 && !string.IsNullOrEmpty(ifRange) ? ifRange : null,
                         }))
                         {
                             int status = (int)resp.StatusCode;
                             if (from > 0)
                             {
                                 long start = -1, whole = -1;
-                                bool rangeOk = status == 206 && ParseContentRange(resp.Headers["Content-Range"], out start, out whole) && start == from &&
+                                bool rangeOk = status == 206 && ParseContentRange(resp.Header("Content-Range"), out start, out whole) && start == from &&
                                                (whole <= 0 || size <= 0 || whole == size);
                                 if (rangeOk)
                                 {
@@ -773,7 +1053,7 @@ namespace Actualizador.Updates
                             }
                             if (size > MaxDownload) throw new InvalidDataException("descarga demasiado grande (" + size + " bytes)");
 
-                            using (var s = resp.GetResponseStream())
+                            using (var s = BodyOf(resp, StallTimeoutMs))
                             {
                                 byte[] buf = new byte[81920];
                                 while (true)
@@ -875,11 +1155,11 @@ namespace Actualizador.Updates
         }
 
         /// <summary>Lo que identifica esta versión del archivo para If-Range: un ETag fuerte o, si no hay, Last-Modified.</summary>
-        static string ValidatorOf(HttpWebResponse resp)
+        static string ValidatorOf(Resp resp)
         {
-            string etag = (resp.Headers[HttpResponseHeader.ETag] ?? "").Trim();
+            string etag = (resp.Header("ETag") ?? "").Trim();
             if (etag.Length > 0 && !etag.StartsWith("W/", StringComparison.Ordinal)) return etag;   // uno débil no sirve para If-Range
-            string lm = (resp.Headers[HttpResponseHeader.LastModified] ?? "").Trim();
+            string lm = (resp.Header("Last-Modified") ?? "").Trim();
             return lm.Length > 0 ? lm : null;
         }
 
@@ -916,7 +1196,8 @@ namespace Actualizador.Updates
             string host = u != null ? u.Host : "el servidor";
             var we = ex as WebException ?? ex.InnerException as WebException;
             var se = ex.InnerException as SocketException;
-            bool timeout = (we != null && EffectiveStatus(we) == WebExceptionStatus.Timeout) || (se != null && se.SocketErrorCode == SocketError.TimedOut);
+            bool timeout = (we != null && EffectiveStatus(we) == WebExceptionStatus.Timeout) || (se != null && se.SocketErrorCode == SocketError.TimedOut) ||
+                           ex is TimeoutException || ex.InnerException is TimeoutException;
             if (timeout)
                 return new HttpFailureException(host + " dejó de enviar datos durante " + (stallMs / 1000) + " s", ex, 0, WebExceptionStatus.Timeout, true);
             if (ex is IOException || we != null)
@@ -933,7 +1214,13 @@ namespace Actualizador.Updates
         {
             if (we == null) return WebExceptionStatus.UnknownError;
             if (we.Status != WebExceptionStatus.UnknownError) return we.Status;
-            for (Exception e = we.InnerException; e != null; e = e.InnerException)
+            return StatusFromChain(we.InnerException);
+        }
+
+        /// <summary>El tipo de falla según la causa real (la excepción y las internas).</summary>
+        static WebExceptionStatus StatusFromChain(Exception first)
+        {
+            for (Exception e = first; e != null; e = e.InnerException)
             {
                 var se = e as SocketException;
                 if (se != null)
@@ -968,19 +1255,19 @@ namespace Actualizador.Updates
         }
 
         /// <summary>Traduce la falla al castellano, con el servidor, y decide si se puede reintentar.</summary>
-        static HttpFailureException Explain(WebException we, Uri u, TimeSpan elapsed)
+        static HttpFailureException ExplainStatus(int code, string description, Uri u)
         {
             string host = u != null ? u.Host : "el servidor";
-            var hr = we.Response as HttpWebResponse;
-            if (hr != null)
-            {
-                int code = (int)hr.StatusCode;
-                bool retry = code >= 500 || code == 408 || code == 429;
-                if (code == 407)
-                    return new HttpFailureException("el proxy de la red pide autenticación (407) y no aceptó las credenciales de Windows: pedile a quien administra la red que permita " + host, we, code, we.Status, false);
-                return new HttpFailureException(host + " respondió " + code + " " + hr.StatusDescription, we, code, we.Status, retry);
-            }
-            var status = EffectiveStatus(we);
+            bool retry = code >= 500 || code == 408 || code == 429;
+            if (code == 407)
+                return new HttpFailureException("el proxy de la red pide autenticación (407) y no aceptó las credenciales de Windows: pedile a quien administra la red que permita " + host, null, code, WebExceptionStatus.ProtocolError, false);
+            return new HttpFailureException((host + " respondió " + code + " " + (description ?? "")).TrimEnd(), null, code, WebExceptionStatus.ProtocolError, retry);
+        }
+
+        /// <summary>Falla sin respuesta del servidor (DNS, conexión, TLS, plazo), en castellano y con el servidor.</summary>
+        static HttpFailureException Explain(WebExceptionStatus status, Exception we, Uri u, TimeSpan elapsed)
+        {
+            string host = u != null ? u.Host : "el servidor";
             switch (status)
             {
                 case WebExceptionStatus.NameResolutionFailure:
@@ -1290,7 +1577,9 @@ namespace Actualizador.Updates
         }
 
         static readonly Dictionary<string, string> certificateProblems = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+#if !NET8_0_OR_GREATER
         static int certificateCallback;
+#endif
 
         /// <summary>
         /// Anota por qué Windows rechazó un certificado, para decirlo en el mensaje. La decisión es la MISMA
@@ -1298,6 +1587,11 @@ namespace Actualizador.Updates
         /// </summary>
         static void InstallCertificateDiagnostics()
         {
+#if NET8_0_OR_GREATER
+            // 2.0.54: en .NET 8 el diagnóstico va en el cliente compartido (NewClient). Uno global haría que cada HttpWebRequest
+            // (si algún componente lo usara) armara una conexión nueva por pedido.
+            return;
+#else
             if (System.Threading.Interlocked.Exchange(ref certificateCallback, 1) == 1) return;
             try
             {
@@ -1305,15 +1599,21 @@ namespace Actualizador.Updates
                     ServicePointManager.ServerCertificateValidationCallback = CheckCertificate;
             }
             catch (Exception qx) { Log.Quiet("Diagnóstico de certificados", qx); }
+#endif
         }
 
-        static bool CheckCertificate(object sender, X509Certificate certificate, X509Chain chain, SslPolicyErrors errors)
+        internal static bool CheckCertificate(object sender, X509Certificate certificate, X509Chain chain, SslPolicyErrors errors)
         {
             if (errors == SslPolicyErrors.None) return true;
             try
             {
+                string host = "";
+#if NET8_0_OR_GREATER
+                var ssl = sender as SslStream;
+                if (ssl != null) host = ssl.TargetHostName ?? "";
+#endif
                 var req = sender as HttpWebRequest;
-                string host = req != null && req.RequestUri != null ? req.RequestUri.Host : "";
+                if (req != null && req.RequestUri != null) host = req.RequestUri.Host;
                 string issuer = "";
                 if (chain != null && chain.ChainElements.Count > 0)
                     issuer = chain.ChainElements[chain.ChainElements.Count - 1].Certificate.GetNameInfo(X509NameType.SimpleName, true) ?? "";

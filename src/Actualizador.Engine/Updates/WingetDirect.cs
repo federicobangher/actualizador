@@ -387,7 +387,7 @@ namespace Actualizador.Updates
                 foreach (var p in InventoryLoader.ReadProgramsNow(ctx.Os != null ? ctx.Os.NativeArchitecture : ""))
                 {
                     if (p.Name == null || !p.Name.StartsWith(n, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (p.Name.Length != n.Length && !(name ?? "").EndsWith("…")) continue;
+                    if (p.Name.Length != n.Length && !(name ?? "").EndsWith("…", StringComparison.Ordinal)) continue;
                     if (best == null || VersionUtil.IsNewer(p.Version, best)) best = p.Version;
                 }
                 return best ?? "";
@@ -889,7 +889,7 @@ namespace Actualizador.Updates
         {
             string v = (version ?? "").Trim();
             string prefix = null;
-            if (v.EndsWith("…") || v.EndsWith("...")) { prefix = v.TrimEnd('…', '.'); v = null; }
+            if (v.EndsWith("…", StringComparison.Ordinal) || v.EndsWith("...", StringComparison.Ordinal)) { prefix = v.TrimEnd('…', '.'); v = null; }
             else if (!WingetRules.IsSafeVersion(v)) v = null;
             if (v != null)
             {
@@ -1045,6 +1045,9 @@ namespace Actualizador.Updates
                 }
                 if (found == null || string.IsNullOrEmpty(found.Name))
                     throw new InvalidDataException("el ZIP no contiene el instalador interno «" + rel + "»");
+                // 2.0.54 (auditoría): un instalador interno de más de 4 GB no es un instalador (un ZIP armado para llenar el disco).
+                if (found.Length < 0 || found.Length > 4L * 1024 * 1024 * 1024)
+                    throw new InvalidDataException("el instalador interno del ZIP ocupa demasiado descomprimido");
                 using (Stream src = found.Open())
                 using (FileStream dst = new FileStream(outFile, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
                     src.CopyTo(dst);

@@ -75,7 +75,7 @@ namespace Actualizador.Updates
         {
             if (!Http.IsHttps(u)) return false;
             string h = u.Host.ToLowerInvariant();
-            return h == "github.com" || (h.EndsWith(".githubusercontent.com") && h.Length > ".githubusercontent.com".Length);
+            return h == "github.com" || (h.EndsWith(".githubusercontent.com", StringComparison.Ordinal) && h.Length > ".githubusercontent.com".Length);
         }
 
         static readonly Regex VersionInTag = new Regex(@"\d+(?:\.\d+){1,3}", RegexOptions.Compiled);

@@ -115,8 +115,8 @@ namespace Actualizador.Updates
             if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out u)) return false;
             if (u.Scheme != Uri.UriSchemeHttp && u.Scheme != Uri.UriSchemeHttps) return false;
             string h = u.Host.ToLowerInvariant();
-            return h == "officecdn.microsoft.com" || h.EndsWith(".officecdn.microsoft.com") ||
-                   h == "officecdn.microsoft.com.edgesuite.net" || h.EndsWith(".officecdn.microsoft.com.edgesuite.net");
+            return h == "officecdn.microsoft.com" || h.EndsWith(".officecdn.microsoft.com", StringComparison.Ordinal) ||
+                   h == "officecdn.microsoft.com.edgesuite.net" || h.EndsWith(".officecdn.microsoft.com.edgesuite.net", StringComparison.Ordinal);
         }
 
         /// <summary>

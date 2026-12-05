@@ -117,7 +117,7 @@ namespace Actualizador.Updates
             exe = null; args = "";
             if (string.IsNullOrEmpty(command)) return false;
             string c = command.Trim();
-            if (c.StartsWith("\""))
+            if (c.StartsWith("\"", StringComparison.Ordinal))
             {
                 int q = c.IndexOf('"', 1);
                 if (q <= 1) return false;

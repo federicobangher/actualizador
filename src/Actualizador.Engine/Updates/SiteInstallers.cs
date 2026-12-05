@@ -344,7 +344,7 @@ namespace Actualizador.Updates
         static bool LooksLikeHtml(byte[] h)
         {
             string s = Encoding.ASCII.GetString(h, 0, Math.Min(h.Length, 512)).TrimStart('﻿', ' ', '\r', '\n', '\t', '?').ToLowerInvariant();
-            return s.StartsWith("<!doctype") || s.StartsWith("<html") || s.StartsWith("<head") || s.StartsWith("<?xml") || s.StartsWith("<meta") || s.StartsWith("<script");
+            return s.StartsWith("<!doctype", StringComparison.Ordinal) || s.StartsWith("<html", StringComparison.Ordinal) || s.StartsWith("<head", StringComparison.Ordinal) || s.StartsWith("<?xml", StringComparison.Ordinal) || s.StartsWith("<meta", StringComparison.Ordinal) || s.StartsWith("<script", StringComparison.Ordinal);
         }
 
         /// <summary>De una página de espera: la redirección «meta refresh» o el único enlace a un instalador de este programa. null si no hay.</summary>
@@ -425,7 +425,7 @@ namespace Actualizador.Updates
             foreach (Match m in AnchorRx.Matches(t))
             {
                 string raw = WebUtility.HtmlDecode(m.Groups["u"].Value).Trim();
-                if (raw.Length == 0 || raw.StartsWith("#") || raw.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase) || raw.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)) continue;
+                if (raw.Length == 0 || raw.StartsWith("#", StringComparison.Ordinal) || raw.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase) || raw.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)) continue;
                 Uri u;
                 if (!Uri.TryCreate(page, raw, out u) || !SiteVersions.IsPublicPage(u)) continue;
                 if (!seen.Add(u.AbsoluteUri)) continue;
@@ -463,7 +463,7 @@ namespace Actualizador.Updates
         static bool IsInstallerFile(string fileName)
         {
             string f = (fileName ?? "").ToLowerInvariant();
-            return f.EndsWith(".exe") || f.EndsWith(".msi");
+            return f.EndsWith(".exe", StringComparison.Ordinal) || f.EndsWith(".msi", StringComparison.Ordinal);
         }
 
         /// <summary>
@@ -537,7 +537,7 @@ namespace Actualizador.Updates
                     if (NameHasVersion(f, latest)) c.Score += 20;
                     if (Regex.IsMatch(f, @"arm64|aarch64")) c.Score += arm ? 6 : -40;
                     else if (Regex.IsMatch(f, @"x64|amd64|win64|64[-_]?bit")) c.Score += 4;
-                    if (f.EndsWith(".exe")) c.Score += 1;
+                    if (f.EndsWith(".exe", StringComparison.Ordinal)) c.Score += 1;
                 }
                 else
                 {
@@ -684,7 +684,7 @@ namespace Actualizador.Updates
             {
                 string known = null;
                 foreach (string v in new[] { w.Available, w.Version, p.Version })
-                    if (!string.IsNullOrEmpty(v) && !v.EndsWith("…") && !v.EndsWith("...") && WingetRules.IsSafeVersion(v.Trim()) && VersionUtil.Parse(v) != null) { known = v.Trim(); break; }
+                    if (!string.IsNullOrEmpty(v) && !v.EndsWith("…", StringComparison.Ordinal) && !v.EndsWith("...", StringComparison.Ordinal) && WingetRules.IsSafeVersion(v.Trim()) && VersionUtil.Parse(v) != null) { known = v.Trim(); break; }
                 m = WingetDirect.FetchManifest(id, known);
                 int? cmp = VersionUtil.Compare(m.Version, latest);
                 if (cmp == 0) exact = true;

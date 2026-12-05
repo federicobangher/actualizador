@@ -236,7 +236,7 @@ namespace Actualizador.Updates
                 if (ctx.CancelRequested) break;
             }
             string still = InstalledVersion(roots, out where);
-            string reason = lastLog != null && lastLog.StartsWith("ERR:") ? "su instalador informó: " + lastLog.Substring(4).Trim()
+            string reason = lastLog != null && lastLog.StartsWith("ERR:", StringComparison.Ordinal) ? "su instalador informó: " + lastLog.Substring(4).Trim()
                           : "su instalador terminó" + (lastExit == Unelevated.UnknownExit ? "" : " (código " + lastExit + ")") + " sin dejarla";
             InstallerSupport.Fail(c, "No se pudo dejar la " + target + " (sigue " + (still.Length > 0 ? "la " + still : (before.Length > 0 ? "la " + before : "sin encontrarse " + Exe)) +
                                      "): " + reason + ", ni en silencio ni con su ventana. " + LogTail(roots) + ". Abrí Roblox: se actualiza solo al iniciarse");

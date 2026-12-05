@@ -145,7 +145,7 @@ namespace Actualizador.Updates
             c.Url = pageUri.AbsoluteUri;
             c.InfoUrl = Fmt.WebUrl(Json.Str(x, "sitio")) ?? c.Url;
             string host = pageUri.Host.ToLowerInvariant();
-            c.Domain = host.StartsWith("www.") ? host.Substring(4) : host;
+            c.Domain = host.StartsWith("www.", StringComparison.Ordinal) ? host.Substring(4) : host;
             var also = new List<string>();
             foreach (object d in Json.List(x, "dominios"))
             {

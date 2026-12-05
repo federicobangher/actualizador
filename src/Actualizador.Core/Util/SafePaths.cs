@@ -316,9 +316,9 @@ namespace Actualizador.Core
         {
             if (string.IsNullOrEmpty(path)) return null;
             string p = path.Trim().Trim('"').Replace('/', '\\');
-            if (p.StartsWith(@"\\?\") || p.StartsWith(@"\??\")) p = p.Substring(4);
+            if (p.StartsWith(@"\\?\", StringComparison.Ordinal) || p.StartsWith(@"\??\", StringComparison.Ordinal)) p = p.Substring(4);
             if (p.Length < 3 || !char.IsLetter(p[0]) || p[1] != ':' || p[2] != '\\') return null;
-            bool endsWithSeparator = p.EndsWith(@"\");
+            bool endsWithSeparator = p.EndsWith(@"\", StringComparison.Ordinal);
             var parts = new List<string>();
             foreach (string raw in p.Substring(3).Split('\\'))
             {
@@ -330,7 +330,7 @@ namespace Actualizador.Core
                     continue;
                 }
                 string s = raw;
-                if (s.EndsWith(".") && !s.EndsWith("..")) s = s.Substring(0, s.Length - 1);   // «Windows.» → «Windows»
+                if (s.EndsWith(".", StringComparison.Ordinal) && !s.EndsWith("..", StringComparison.Ordinal)) s = s.Substring(0, s.Length - 1);   // «Windows.» → «Windows»
                 parts.Add(s);
             }
             if (!endsWithSeparator && parts.Count > 0)

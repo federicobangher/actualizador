@@ -87,7 +87,7 @@ namespace Actualizador.Updates
         {
             if (!Http.IsHttps(u)) return false;
             string h = u.Host.ToLowerInvariant();
-            return h == "download.windowsupdate.com" || h.EndsWith(".download.windowsupdate.com") || h.EndsWith(".dl.delivery.mp.microsoft.com");
+            return h == "download.windowsupdate.com" || h.EndsWith(".download.windowsupdate.com", StringComparison.Ordinal) || h.EndsWith(".dl.delivery.mp.microsoft.com", StringComparison.Ordinal);
         }
 
         public static string SearchUrl(string query)

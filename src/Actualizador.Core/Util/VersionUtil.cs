@@ -23,7 +23,7 @@ namespace Actualizador.Core
         {
             if (string.IsNullOrWhiteSpace(version)) return null;
             string v = version.Trim();
-            if (v.StartsWith("<") || v.StartsWith(">")) v = v.Substring(1).Trim();
+            if (v.StartsWith("<", StringComparison.Ordinal) || v.StartsWith(">", StringComparison.Ordinal)) v = v.Substring(1).Trim();
             // Versiones con forma de fecha («2024-10-01»): antes sólo contaba el año y todas las del
             // mismo año eran iguales.
             var date = DateLike.Match(v);

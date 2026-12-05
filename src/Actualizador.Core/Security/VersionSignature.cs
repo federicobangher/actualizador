@@ -82,7 +82,7 @@ namespace Actualizador.Core.Security
             foreach (string raw in (text ?? "").Replace("\r", "").Split('\n'))
             {
                 string line = raw.Trim();
-                if (line.Length == 0 || line.StartsWith("#")) continue;
+                if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
                 var m = KeyLine.Match(line);
                 if (!m.Success) { Log.Warn("Claves de firma: línea no válida, no se usa"); continue; }
                 try

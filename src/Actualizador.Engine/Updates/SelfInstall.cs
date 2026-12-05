@@ -131,6 +131,9 @@ namespace Actualizador.Updates
             return VersionUtil.Parse(v) != null && VersionUtil.Parse(published) != null && VersionUtil.Compare(v, published) == 0;
         }
 
+        /// <summary>Lo más que puede ocupar una entrega descomprimida (la de hoy, con .NET adentro, ronda los 200 MB).</summary>
+        internal static long MaxExtractedBytes = 1024L * 1024 * 1024;
+
         /// <summary>Descomprime sin dejar que una entrada escriba fuera de <paramref name="target"/> (rutas «..\», absolutas).</summary>
         public static bool Extract(string zip, string target, out string error)
         {
@@ -139,12 +142,21 @@ namespace Actualizador.Updates
             using (var z = ZipFile.OpenRead(zip))
             {
                 if (z.Entries.Count == 0 || z.Entries.Count > 2000) { error = "la entrega no tiene el contenido esperado"; return false; }
+                // 2.0.54 (auditoría): tope de lo que ocupa descomprimido (un ZIP de pocos KB puede inflarse a decenas de GB y llenar el
+                // disco del sistema) y ningún nombre con «:» (en NTFS, «archivo:otro» escribe un flujo alternativo escondido en el archivo).
+                long total = 0;
+                foreach (var e in z.Entries)
+                {
+                    if (e.Length < 0 || e.Length > MaxExtractedBytes || (total += e.Length) > MaxExtractedBytes)
+                    { error = "la entrega ocupa demasiado descomprimida: no se instala"; return false; }
+                    if (e.FullName.IndexOf(':') >= 0) { error = "la entrega trae un nombre no válido («" + e.FullName + "»): no se instala"; return false; }
+                }
                 foreach (var e in z.Entries)
                 {
                     string name = e.FullName.Replace('\\', '/');
                     string full = Path.GetFullPath(Path.Combine(target, name.Replace('/', Path.DirectorySeparatorChar)));
                     if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase)) { error = "la entrega trae una ruta que sale de su carpeta («" + e.FullName + "»): no se instala"; return false; }
-                    if (name.EndsWith("/")) { Directory.CreateDirectory(full); continue; }
+                    if (name.EndsWith("/", StringComparison.Ordinal)) { Directory.CreateDirectory(full); continue; }
                     Directory.CreateDirectory(Path.GetDirectoryName(full));
                     e.ExtractToFile(full, true);
                 }

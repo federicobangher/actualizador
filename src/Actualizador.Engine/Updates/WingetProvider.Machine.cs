@@ -193,8 +193,8 @@ namespace Actualizador.Updates
         public static bool IsFrameworkId(string id)
         {
             string s = (id ?? "").ToLowerInvariant();
-            return s.StartsWith("microsoft.vclibs") || s.StartsWith("microsoft.windowsappruntime") || s.StartsWith("microsoft.ui.xaml") ||
-                   s.StartsWith("microsoft.dotnet.native") || s.StartsWith("microsoft.net.native") || s.StartsWith("microsoft.directx");
+            return s.StartsWith("microsoft.vclibs", StringComparison.Ordinal) || s.StartsWith("microsoft.windowsappruntime", StringComparison.Ordinal) || s.StartsWith("microsoft.ui.xaml", StringComparison.Ordinal) ||
+                   s.StartsWith("microsoft.dotnet.native", StringComparison.Ordinal) || s.StartsWith("microsoft.net.native", StringComparison.Ordinal) || s.StartsWith("microsoft.directx", StringComparison.Ordinal);
         }
 
         /// <summary>

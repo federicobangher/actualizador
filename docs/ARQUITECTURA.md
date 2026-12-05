@@ -90,5 +90,11 @@ paquetes `oemNN.inf` que aparecieron en `%windir%\INF` durante la tanda. Ventana
   cambios con la ventana abierta.
 - **WMI por COM tardío** (`WbemScripting.SWbemLocator`) en vez de `System.Management`: no hace falta ningún paquete.
 - **Visor de eventos por `ReportEventW`**: P/Invoke directo, sin paquetes.
+- **Red: un cliente HTTPS compartido** (`Http.cs`, 2.0.54). Todas las consultas y descargas pasan por `Http.Send`, que sigue
+  las redirecciones a mano (HTTPS y dirección permitida en cada salto) sobre un `HttpClient` compartido (`SocketsHttpHandler`):
+  una conexión por servidor que se reutiliza, renovada cada 5 minutos por si cambia su DNS. Los plazos son de cada pedido
+  (`CancellationToken`), las cookies se guardan sólo entre los saltos de UN pedido, y una respuesta que deja de mandar datos
+  se corta con un vigilante por lectura (`WatchedStream`). Antes, sobre `HttpWebRequest`, cada pedido abría una conexión y
+  una negociación TLS nuevas.
 - **Pruebas sin framework externo.** Un ejecutable que corre todas y devuelve 0 si pasan: se ejecuta igual en Windows
   (`build\Build.ps1`) y en Linux (`build/verify-linux.sh`).
