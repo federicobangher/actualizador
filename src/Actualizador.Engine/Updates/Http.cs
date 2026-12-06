@@ -341,6 +341,17 @@ namespace Actualizador.Updates
             return sourceForge ? DownloaderAgent : UserAgent;
         }
 
+        /// <summary>
+        /// 2.0.55: el Referer que exige un servidor de descargas, o null. drivers.amd.com sólo entrega los instaladores a quien viene de
+        /// www.amd.com (sin él responde 403 «Access Denied»): es la página desde la que se tomó el enlace.
+        /// </summary>
+        public static string RefererFor(Uri u)
+        {
+            if (u == null) return null;
+            string h = u.Host.ToLowerInvariant();
+            return h == "drivers.amd.com" ? "https://www.amd.com/" : null;
+        }
+
         public static void EnableModernTls()
         {
             InstallCertificateDiagnostics();
@@ -570,6 +581,8 @@ namespace Actualizador.Updates
             msg.Headers.TryAddWithoutValidation("User-Agent", UserAgentFor(u));
             if (!string.IsNullOrEmpty(r.Accept)) msg.Headers.TryAddWithoutValidation("Accept", r.Accept);
             if (!string.IsNullOrEmpty(r.AcceptLanguage)) msg.Headers.TryAddWithoutValidation("Accept-Language", r.AcceptLanguage);
+            string referer = RefererFor(u);
+            if (referer != null) msg.Headers.TryAddWithoutValidation("Referer", referer);
             if (r.RangeFrom >= 0) msg.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(r.RangeFrom, r.RangeTo >= 0 ? (long?)r.RangeTo : null);
             if (!string.IsNullOrEmpty(r.IfRange)) msg.Headers.TryAddWithoutValidation("If-Range", r.IfRange);
             string cookies = jar != null ? jar.GetCookieHeader(u) : "";
@@ -644,6 +657,7 @@ namespace Actualizador.Updates
             req.AutomaticDecompression = r.Raw ? DecompressionMethods.None : DecompressionMethods.GZip | DecompressionMethods.Deflate;
             if (!string.IsNullOrEmpty(r.Accept)) req.Accept = r.Accept;
             if (!string.IsNullOrEmpty(r.AcceptLanguage)) req.Headers[HttpRequestHeader.AcceptLanguage] = r.AcceptLanguage;
+            if (RefererFor(u) != null) req.Referer = RefererFor(u);
             if (r.RangeFrom >= 0) { if (r.RangeTo >= 0) req.AddRange(r.RangeFrom, r.RangeTo); else req.AddRange(r.RangeFrom); }
             if (!string.IsNullOrEmpty(r.IfRange)) req.Headers[HttpRequestHeader.IfRange] = r.IfRange;
             HttpWebResponse resp;

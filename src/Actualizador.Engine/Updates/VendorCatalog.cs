@@ -605,6 +605,40 @@ namespace Actualizador.Updates
             nvidia.Note = "Se abre el instalador de NVIDIA para que elijas «Instalación rápida»; la pantalla parpadea un momento mientras cambia el controlador.";
             list.Add(nvidia);
 
+            // ---------------------------------------------------------------- 2.0.55: AMD Chipset Software (controladores del chipset)
+            // Captura del usuario (06/12/2026 13:19): AMD Install Manager ofrecía «Chipset Drivers» (78 MB) y Actualizador decía «Nada para
+            // actualizar». El paquete de chipset de AMD (Ryzen: PCI, SMBus, PSP, GPIO, planes de energía…) no se publica entero en Windows
+            // Update ni en el Catálogo de Microsoft Update: sale de la página de controladores de chipset de amd.com, la misma para todos
+            // los zócalos (AM4, AM5, notebooks), con el número de versión y el enlace al instalador (drivers.amd.com/drivers/
+            // amd_chipset_software_8.11.26.148.exe). Si una página no responde, se lee de otra de AMD. Se instala sólo con la firma de AMD.
+            var amdChipset = new VendorCheck();
+            amdChipset.Id = "amd-chipset-software";
+            amdChipset.Vendor = "AMD (amd.com)";
+            amdChipset.Product = "AMD Chipset Software";
+            amdChipset.Name = new Regex(@"^AMD Chipset (?:Software|Drivers)$", RX);
+            amdChipset.Url = "https://www.amd.com/en/support/downloads/drivers.html/chipsets/am5/b650.html";
+            amdChipset.MirrorUrls = new[]
+            {
+                "https://www.amd.com/en/support/downloads/drivers.html/chipsets/laptop-chipsets/amd-ryzen-and-athlon-mobile-chipset.html",
+                "https://www.amd.com/en/support/downloads/drivers.html/chipsets/am4/b550.html",
+            };
+            amdChipset.InfoUrl = "https://www.amd.com/en/support/download/drivers.html";
+            amdChipset.Domain = "amd.com";                                // www.amd.com (página) y drivers.amd.com (instalador)
+            amdChipset.Feed = VendorFeed.PageRegex;
+            // El enlace del instalador lleva la versión; si la página lo cambiara, queda «Revision Number» del paquete (sólo se compara).
+            amdChipset.Version = new Regex(
+                @"(?<url>(?:https:)?//drivers\.amd\.com/drivers/amd_chipset_software_(?<v>\d{1,2}\.\d{1,2}\.\d{1,2}\.\d{1,5})\.exe)" +
+                @"|AMD Chipset Drivers(?:<[^<>]{0,300}>|\s|&nbsp;){1,60}?Revision Number(?:<[^<>]{0,300}>|\s|&nbsp;|:){1,60}?(?<v>\d{1,2}\.\d{1,2}\.\d{1,2}\.\d{1,5})\b", RX);
+            amdChipset.Install = VendorInstall.SignedInstaller;
+            amdChipset.Signers = new[] { "Advanced Micro Devices, Inc.", "Advanced Micro Devices" };
+            // AMD no documenta cómo instalarlo en silencio: se abre su instalador (ya verificado) y el resultado se confirma por la versión.
+            amdChipset.SilentArgs = null;
+            amdChipset.ShowInstaller = true;
+            amdChipset.HowToUpdate = "Bajá «AMD Chipset Drivers» de amd.com › Controladores y soporte (eligiendo tu chipset) o desde AMD Install Manager, e instalalo encima.";
+            amdChipset.Note = "Se abre el instalador de AMD: tocá «Instalar» con todos los controladores marcados. Puede pedir reiniciar el equipo; " +
+                              "la red puede cortarse un momento mientras se cambian los controladores del chipset.";
+            list.Add(amdChipset);
+
             // ---------------------------------------------------------------- 2.0.15: Fortinet (FortiClient)
             // Pedido del usuario (11/11/2026): «https://www.fortinet.com/lat/support/product-downloads no detecta ningún programa de
             // esa página». La página no publica el número de versión (dice «FortiClient 7.4»): sus botones llevan a direcciones fijas
@@ -806,7 +840,10 @@ namespace Actualizador.Updates
                 int from = Math.Max(0, m.Index - 40);
                 string around = t.Substring(from, Math.Min(t.Length - from, m.Length + 80));
                 if (!check.ExactVersion && PreRelease.IsMatch(around)) continue;
-                if (best != null && !VersionUtil.IsNewer(v, best)) continue;
+                bool newer = best == null || VersionUtil.IsNewer(v, best);
+                // 2.0.55: la MISMA versión puede aparecer primero sin enlace («Revision Number 8.11.26.148» en amd.com) y después en el
+                // enlace del instalador: el enlace se toma igual.
+                if (!newer && (url != null || VersionUtil.Compare(v, best) != 0)) continue;
                 string u = m.Groups["url"].Success ? WebUtility.HtmlDecode(m.Groups["url"].Value) : null;
                 if (u != null)
                 {
@@ -814,6 +851,7 @@ namespace Actualizador.Updates
                     Uri parsed;
                     u = Uri.TryCreate(new Uri(check.Url), u, out parsed) && check.Allows(parsed) ? parsed.AbsoluteUri : null;
                 }
+                if (!newer && u == null) continue;
                 best = v;
                 url = u;
             }

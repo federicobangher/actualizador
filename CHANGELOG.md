@@ -1,5 +1,28 @@
 # Cambios
 
+## 2.0.55
+
+Captura del usuario (06/12/2026 13:19): AMD Install Manager ofrecía «Chipset Drivers» (78 MB) y Actualizador decía «Nada para actualizar
+entre lo que se pudo comparar»: «tiene que ser un programa confiable que realmente busque todas las actualizaciones».
+
+- **AMD Chipset Software se compara con amd.com.** Los controladores se buscaban sólo en Windows Update y en el Catálogo de Microsoft
+  Update, y el paquete de chipset de AMD (PCI, SMBus, PSP, GPIO, planes de energía de Ryzen…) no se publica ahí entero: la entrada
+  «AMD Chipset Software» quedaba sin comparar. Ahora la versión y el instalador salen de la página de controladores de chipset de amd.com
+  (la misma para AM4, AM5 y notebooks; hoy la 8.11.26.148, del 03/12/2026), con otras dos páginas de AMD de respaldo. Se instala sólo
+  con la firma de AMD; como AMD no documenta cómo instalarlo en silencio, se abre su instalador (ya verificado) y el resultado se confirma
+  releyendo la versión instalada, como con el controlador de NVIDIA.
+- **drivers.amd.com** sólo entrega los instaladores a quien viene de www.amd.com: se le manda ese Referer (sólo a ese servidor).
+- **Páginas oficiales:** si la misma versión aparece primero sin enlace (el número) y después en el enlace del instalador, se toma el
+  enlace (antes quedaba la versión sin instalador).
+- AMD Software (Adrenalin) no se agrega: AMD publica una versión distinta según la placa (las Polaris y Vega siguen otra rama), y
+  compararla con la última general daría «disponible» sin serlo. Esa la sigue actualizando AMD Install Manager.
+
+Pruebas nuevas (Pruebas2055.cs): el catálogo de AMD Chipset Software (nombre, firma, dominios), la página con el número antes que el
+enlace, sólo número, sólo enlace y otro paquete (RAID), y el Referer sólo para drivers.amd.com.
+
+**No probado contra amd.com real desde Linux** (la red de la compilación no llega): si amd.com rechazara la consulta, la fila dice «No se
+pudo consultar amd.com» con el motivo, nunca «al día».
+
 ## 2.0.54
 
 Pedido del usuario (05/12/2026): auditoría completa como arquitecto: estructura, errores, vulnerabilidades y «mejorar al máximo el

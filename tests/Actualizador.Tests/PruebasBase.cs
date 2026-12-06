@@ -459,6 +459,11 @@ namespace Actualizador.Tests
             Run("seguridad: entrega con nombres «:» o que ocupa demasiado descomprimida", TestZipDeEntregaSeguro2054);
             Run("comparaciones de texto ordinales (sin depender del idioma)", TestComparacionesOrdinales2054);
             Run("versión 2.0.54", TestVersion2054);
+            // --- 2.0.55 (Pruebas2055.cs)
+            Run("AMD Chipset Software: se compara con amd.com y se instala sólo firmado por AMD", TestAmdChipsetCatalogo2055);
+            Run("AMD Chipset Software: versión e instalador de la página (número antes que el enlace)", TestAmdChipsetPagina2055);
+            Run("drivers.amd.com: Referer de www.amd.com, y a nadie más", TestRefererAmd2055);
+            Run("versión 2.0.55", TestVersion2055);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;
