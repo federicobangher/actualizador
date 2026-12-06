@@ -1,5 +1,34 @@
 # Cambios
 
+## 2.0.56
+
+Grabación del usuario (06/12/2026 19:32, Windows 11 Pro 26H2, con la 2.0.55): pide un programa de nivel empresarial, confiable y amigable.
+La grabación muestra cuatro cosas que no lo eran:
+
+- **«AMD PCI» se contradecía.** Figuraba en «Disponibles (opcional)» (1.0.0.74 → 2.0.0.29) sin poder marcarse, y su detalle decía que Windows
+  ya había instalado la 2.0.0.29, que se quedó con la 1.0.0.74 porque la considera mejor y que «no se vuelve a ofrecer»; abajo, «no se
+  puede actualizar desde Actualizador». Chocaban dos reglas: la de la 2.0.24/2.0.31 (si Windows eligió el instalado, no se ofrece más) y la
+  de la 2.0.49 (lo que falló sigue en «Disponibles» hasta que se actualice). Ahora una fila sabe cuándo es **Windows** el que eligió
+  (`KeptByWindows`): eso no es una falla para reintentar, queda en «Al día y sin verificar» con el estado **«Al día (lo eligió Windows)»**
+  y el motivo. Las fallas de verdad siguen en «Disponibles», como se pidió el 28/11.
+- **Chipset de AMD:** los dispositivos del chipset de AMD (PCI, SMBus, PSP, GPIO, I2C…) dicen ahora que se actualizan con «AMD Chipset
+  Software» de amd.com (que la 2.0.55 ya compara), que elige el controlador correcto para cada placa; el del catálogo suele ser de otro modelo.
+- **«Compresor WinRAR» figuraba «Al día»** con la versión instalada «Desconocida» y la disponible «Unknown». Cuando el programa no registra
+  su versión, winget no puede comparar y no muestra ninguna disponible; eso se tomaba como «coincide» y se copiaba «Unknown». Ahora queda
+  «sin verificar» con el motivo, y se lee la versión de su ejecutable para que la página oficial pueda compararla.
+- **Filas repetidas y «sin verificar» que tenían respuesta** (ListCleanup, al final de la búsqueda, sólo sobre filas «No verificable»):
+  - «Copilot» 158.0.4370.61 aparecía «Al día» y también «No verificable» (otra entrada del registro con el mismo nombre y versión): el mismo
+    programa con la misma versión ya comparado no se repite. Con otra versión son dos instalaciones y quedan las dos.
+  - «Photos» es la app Fotos de Microsoft Store: si una app de la Store con la misma versión lo incluye en su nombre, queda sólo su fila de
+    la Store («Todas las apps de Microsoft Store» la actualiza).
+  - «Mozilla Maintenance Service» es el servicio con el que Firefox y Thunderbird se actualizan solos: va con su programa. Firefox al día
+    → el servicio también; Firefox con actualización → se dice que se actualiza con él; sin Firefox ni Thunderbird → que quedó de más.
+
+Pruebas nuevas (Pruebas2056.cs) con los casos de la grabación: AMD PCI con el historial del 21/11 y la decisión de Windows del 06/12 (y que
+una falla de verdad sigue en «Disponibles»), la pista del chipset de AMD (y no para el video de AMD ni el chipset de Intel), WinRAR sin
+versión, Copilot repetido (y una copia de otra versión que queda), Photos, y Mozilla Maintenance Service con Firefox al día, con
+actualización y sin Firefox.
+
 ## 2.0.55
 
 Captura del usuario (06/12/2026 13:19): AMD Install Manager ofrecía «Chipset Drivers» (78 MB) y Actualizador decía «Nada para actualizar

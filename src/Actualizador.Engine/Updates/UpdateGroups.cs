@@ -288,6 +288,8 @@ namespace Actualizador.Updates
             if (u == null) return "";
             string s = UpdateCandidate.StatusText(u.Status);
             if (u.Status == UpdateStatus.Disponible) return Of(u) == UpdateGroup.Opcional ? "Disponible (opcional)" : "Disponible";
+            // 2.0.56: no es «al día» por versión: Windows eligió quedarse con el instalado.
+            if (u.Status == UpdateStatus.AlDia && u.KeptByWindows != null) return "Al día (lo eligió Windows)";
             return s;
         }
 

@@ -117,6 +117,12 @@ namespace Actualizador.Core
         /// la fila «Al día» (su catálogo puede ir atrasado: AIMP). null si no hubo problema.
         /// </summary>
         public string OfficialSourceError;
+        /// <summary>
+        /// 2.0.56: Windows ya instaló la versión ofrecida y se quedó con la que tiene, porque la considera mejor para este equipo (la del
+        /// fabricante del equipo, una más exacta para este modelo o la genérica de Windows). No es una falla para reintentar: la fila queda
+        /// en «Al día» diciendo que lo eligió Windows, y la regla de «lo que falló sigue en Disponibles» no la vuelve a subir. null si no.
+        /// </summary>
+        public string KeptByWindows;
         // Datos internos del proveedor (no se exportan).
         public string ProviderName;
         public object ProviderTag;

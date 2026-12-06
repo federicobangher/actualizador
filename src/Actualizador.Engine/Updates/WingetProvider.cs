@@ -472,6 +472,8 @@ namespace Actualizador.Updates
                 var c = FromListRow(w, NewCandidate(w, programs));
                 // 2.0.20: Roblox no registra su versión; si winget la lista con una disponible, se decide por su ejecutable.
                 if (RobloxPlayer.Handles(w) && w.Source.Length > 0 && w.Available.Length > 0) RobloxPlayer.Resolve(c, w, programs);
+                // 2.0.56: sin versión registrada, la de su ejecutable principal: con ella la página oficial puede compararla después.
+                else if (c.Status == UpdateStatus.NoVerificable && c.InstalledVersion == "Desconocida") ReadMainExeVersion(c, w, programs);
                 CheckFilesVersion(c, w, programs);
                 output.Add(c);
             }
@@ -597,6 +599,21 @@ namespace Actualizador.Updates
         /// registro o la del ejecutable principal: si ya es la ofrecida (o más nueva) no se ofrece; si no
         /// hay forma de saberla, se ofrece SIN premarcar.
         /// </summary>
+        /// <summary>2.0.56: la versión del ejecutable principal de un programa que no registra la suya (para poder compararla después).</summary>
+        static void ReadMainExeVersion(UpdateCandidate c, WingetRow w, List<InstalledProgram> programs)
+        {
+            var p = FindProgram(programs, w.Name);
+            if (p == null || ExeVersionReader == null) return;
+            string main = ProgramRules.MainExe(p);
+            if (main.Length == 0) return;
+            string exe;
+            try { exe = ExeVersionReader(main) ?? ""; } catch { exe = ""; }
+            if (VersionUtil.Parse(exe) == null) return;
+            c.InstalledVersion = exe;
+            c.Detail = "Está en " + w.Source + " (" + w.Id + "), pero el programa no registra su versión y winget no la compara; su ejecutable dice " +
+                       exe + ". Se compara con la página oficial si se conoce; si no, no se da por al día.";
+        }
+
         public static void ResolveUnknown(UpdateCandidate c, WingetRow w, List<InstalledProgram> programs)
         {
             var p = FindProgram(programs, w.Name);
@@ -669,6 +686,17 @@ namespace Actualizador.Updates
                 c.Recommended = false;
                 c.Detail = "winget la publica en " + w.Source + " pero no la ofrece en «winget upgrade» (instalador de otro tipo o paquete anclado): " +
                            "puede requerir desinstalar e instalar de nuevo. Revisá antes de marcarla.";
+                return c;
+            }
+            // 2.0.56 (grabación del usuario, 06/12/2026 19:32: «Compresor WinRAR», instalada «Desconocida», disponible «Unknown», «Al día»): sin
+            // la versión instalada, winget no puede comparar y no muestra nada en «Disponible»; antes eso se tomaba como «coincide» y se copiaba
+            // «Unknown» como versión publicada. Sin saber qué hay instalado no se puede decir que está al día.
+            if (WingetTable.IsUnknownVersion(w.Version))
+            {
+                c.AvailableVersion = "";
+                c.Status = UpdateStatus.NoVerificable;
+                c.Detail = "Está en " + w.Source + " (" + w.Id + "), pero el programa no registra qué versión tiene instalada y winget no puede " +
+                           "compararla: no se da por al día.";
                 return c;
             }
             c.AvailableVersion = w.Available.Length > 0 ? w.Available : w.Version;

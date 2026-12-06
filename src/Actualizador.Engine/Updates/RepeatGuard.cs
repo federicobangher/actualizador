@@ -166,6 +166,9 @@ namespace Actualizador.Updates
                 foreach (var c in rows)
                 {
                     if (c.IgnoredBy != null) continue;
+                    // 2.0.56 (grabación del usuario, 06/12/2026 19:32: «AMD PCI» en «Disponibles» con «no se vuelve a ofrecer» y sin poder marcarse):
+                    // si Windows ya instaló esa versión y se quedó con la que tiene, no es una falla para reintentar sino su decisión.
+                    if (c.KeptByWindows != null) continue;
                     if (c.Status == UpdateStatus.Disponible || c.Status == UpdateStatus.Pendiente || c.Status == UpdateStatus.Fallida ||
                         c.Status == UpdateStatus.Instalando || c.Status == UpdateStatus.RequiereReinicio || c.Status == UpdateStatus.Ignorada) continue;
                     string avail = LeadingVersion((c.AvailableVersion ?? "").Trim());

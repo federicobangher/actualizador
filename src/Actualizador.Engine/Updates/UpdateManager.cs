@@ -294,6 +294,15 @@ namespace Actualizador.Updates
                 // Lo que sigue sin verificar: se explica por qué (lanzador, actualizador propio,
                 // controlador) y se agrega el sitio que registra el programa.
                 ProgramHints.Annotate(all, ctx.Programs, SecurityCenterAntivirus(ctx));
+                // 2.0.56: sin filas repetidas (mismo programa y versión, o la app de la Store también como programa) y los componentes con
+                // su programa (Mozilla Maintenance Service con Firefox).
+                try
+                {
+                    var lc = ListCleanup.Apply(all);
+                    if (lc.Duplicates + lc.StoreApps + lc.Companions > 0)
+                        Log.Info("Lista: " + lc.Duplicates + " repetidas, " + lc.StoreApps + " apps de la Store también como programa, " + lc.Companions + " componentes con su programa");
+                }
+                catch (Exception ex) { Log.Error("Limpieza de la lista", ex); }
                 // todo lo «Disponible» se puede marcar. Lo que no tiene un instalador verificable (Visual C++ 2005, DAEMON Tools,
                 // un identificador de winget recortado…) abre su página de descarga; lo que necesita administrador sigue igual (se eleva).
                 int manuales = MakeManualActionable(all);

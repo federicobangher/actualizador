@@ -413,7 +413,8 @@ namespace Actualizador.Updates
             }
             if (follow == DriverFollowUp.State.NotApplied)
             {
-                NotOffered(c, d, DriverFollowUp.NotAppliedText(e.Version, at, d.Version));
+                NotOffered(c, d, DriverFollowUp.NotAppliedText(e.Version, at, d.Version) + ChipsetHint(d));
+                c.KeptByWindows = "no lo aplicó después del reinicio";
                 c.ProviderTag = plan;
                 return c;
             }
@@ -432,7 +433,8 @@ namespace Actualizador.Updates
                 {
                     NotOffered(c, d, "El " + MachineMemory.ShowDate(rejectedOn) + " se instaló la " + e.Version + " del Catálogo de Microsoft Update y Windows se quedó con la " + d.Version +
                                      ", que considera mejor para este equipo (la del fabricante del equipo o una más exacta para este modelo). No hace falta hacer " +
-                                     "nada y no se vuelve a ofrecer.");
+                                     "nada y no se vuelve a ofrecer." + ChipsetHint(d));
+                    c.KeptByWindows = "se quedó con el instalado el " + MachineMemory.ShowDate(rejectedOn);
                     c.ProviderTag = plan;
                     return c;
                 }
@@ -452,6 +454,7 @@ namespace Actualizador.Updates
                     NotOffered(c, d, "El " + MachineMemory.ShowDate(tried) + " se instaló el controlador del fabricante (" + e.Version + ") y Windows siguió usando el " +
                                      "genérico incluido con Windows (" + d.Version + "): lo considera mejor para este dispositivo, y funciona. No hace falta hacer nada " +
                                      "y no se vuelve a ofrecer.");
+                    c.KeptByWindows = "siguió con el genérico de Windows el " + MachineMemory.ShowDate(tried);
                     c.ProviderTag = plan;
                     return c;
                 }
@@ -472,6 +475,28 @@ namespace Actualizador.Updates
                        "se puede volver atrás desde el Administrador de dispositivos › Propiedades › Controlador › «Revertir al controlador anterior».";
             c.ProviderTag = plan;
             return c;
+        }
+
+        /// <summary>
+        /// 2.0.56 (grabación del usuario, 06/12/2026 19:32: «AMD PCI» 1.0.0.74 → 2.0.0.29 que Windows no aplica): los controladores del chipset
+        /// de AMD (PCI, SMBus, PSP, GPIO…) los trae el paquete AMD Chipset Software, que elige el correcto para cada placa; el del catálogo
+        /// suele ser para otro modelo. Se dice cómo se actualizan.
+        /// </summary>
+        internal static string ChipsetHint(DriverInfo d)
+        {
+            if (d == null || !IsAmdChipsetDevice(d)) return "";
+            return " Los controladores del chipset de AMD se actualizan con «AMD Chipset Software» de amd.com, que elige el correcto para esta placa " +
+                   "(Actualizador lo compara en su propia fila si está instalado; si no, se baja de amd.com › Controladores y soporte › Chipsets).";
+        }
+
+        internal static bool IsAmdChipsetDevice(DriverInfo d)
+        {
+            string who = ((d.Provider ?? "") + " " + (d.Manufacturer ?? "")).ToLowerInvariant();
+            if (who.IndexOf("advanced micro devices", StringComparison.Ordinal) < 0 && !System.Text.RegularExpressions.Regex.IsMatch(who, @"\bamd\b")) return false;
+            string cls = (d.DeviceClass ?? "").Trim();
+            // Dispositivos del sistema (PCI, SMBus, PSP, GPIO, I2C) y sus extensiones; el video y el audio tienen su propio camino.
+            return cls.Equals("System", StringComparison.OrdinalIgnoreCase) || cls.Equals("SecurityDevices", StringComparison.OrdinalIgnoreCase) ||
+                   cls.Equals("Extension", StringComparison.OrdinalIgnoreCase) && System.Text.RegularExpressions.Regex.IsMatch(d.DeviceName ?? "", @"\b(PCI|SMBus|PSP|GPIO|I2C|UART|Chipset)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         }
 
         /// <summary>Una fila del catálogo que no se ofrece: queda «Al día» con la versión que usa el dispositivo y el motivo.</summary>

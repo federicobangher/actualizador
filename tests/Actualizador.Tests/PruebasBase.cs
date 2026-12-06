@@ -464,6 +464,14 @@ namespace Actualizador.Tests
             Run("AMD Chipset Software: versión e instalador de la página (número antes que el enlace)", TestAmdChipsetPagina2055);
             Run("drivers.amd.com: Referer de www.amd.com, y a nadie más", TestRefererAmd2055);
             Run("versión 2.0.55", TestVersion2055);
+            // --- 2.0.56 (Pruebas2056.cs)
+            Run("AMD PCI: lo que Windows eligió no vuelve a «Disponibles»; una falla de verdad sí", TestAmdPciLoEligioWindows2056);
+            Run("controladores del chipset de AMD: se actualizan con AMD Chipset Software", TestPistaChipsetAmd2056);
+            Run("versión instalada desconocida: no se da por al día (Compresor WinRAR)", TestVersionDesconocidaNoEsAlDia2056);
+            Run("el mismo programa y versión dos veces: queda la comparada (Copilot)", TestFilasRepetidas2056);
+            Run("app de la Store que también figura como programa (Photos)", TestAppDeLaStoreComoPrograma2056);
+            Run("componente con su programa (Mozilla Maintenance Service con Firefox)", TestComponenteConSuPrograma2056);
+            Run("versión 2.0.56", TestVersion2056);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;
