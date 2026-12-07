@@ -438,7 +438,11 @@ namespace Actualizador.App
                 if (CurrentUpdate() == u) ShowUpdateDetail(u);
                 if (u.Status == UpdateStatus.Instalando)
                 {
-                    try { gridUpdates.FirstDisplayedScrollingRowIndex = Math.Max(0, row.Index - 3); } catch { }
+                    // 2.0.57: con varias instalaciones a la vez, se muestra la primera que se está instalando (no salta de una a otra).
+                    int first = row.Index;
+                    foreach (var kv in updateRows)
+                        if (kv.Key != null && kv.Key.Status == UpdateStatus.Instalando && kv.Value != null && kv.Value.DataGridView != null && kv.Value.Index < first) first = kv.Value.Index;
+                    try { gridUpdates.FirstDisplayedScrollingRowIndex = Math.Max(0, first - 3); } catch { }
                 }
             }
             UpdateSummary();

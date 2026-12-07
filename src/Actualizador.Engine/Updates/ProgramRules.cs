@@ -145,7 +145,7 @@ namespace Actualizador.Updates
         }
 
         /// <summary>UninstallString tal cual; si no se cargó, el que haya.</summary>
-        static string Uninstaller(InstalledProgram p)
+        internal static string Uninstaller(InstalledProgram p)
         {
             if (!string.IsNullOrEmpty(p.UninstallCommand)) return p.UninstallCommand;
             return p.UninstallString ?? "";

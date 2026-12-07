@@ -1,7 +1,7 @@
 <Project>
   <!-- Opciones comunes de todos los proyectos de Actualizador. -->
   <PropertyGroup>
-    <Version>2.0.56</Version>
+    <Version>2.0.57</Version>
     <Company>Federico Bangher</Company>
     <Authors>Federico Bangher</Authors>
     <Product>Actualizador</Product>
@@ -17,6 +17,8 @@
     <NoWarn>$(NoWarn);CA1416;SYSLIB0014;CS1591;CS0649</NoWarn>
     <SatelliteResourceLanguages>es</SatelliteResourceLanguages>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- 2.0.57 (equipos viejos): sin el hilo de recolección en segundo plano; menos memoria e hilos (el programa maneja poca memoria). -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
 
   <!--

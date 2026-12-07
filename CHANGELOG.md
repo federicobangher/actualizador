@@ -1,5 +1,56 @@
 # Cambios
 
+## 2.0.57
+
+### De a 4 a la vez
+
+Pedido del usuario (07/12/2026): «¿podés hacer que la descarga y la instalación sean de a 4 a la vez? como para acelerar el proceso».
+
+- **Los programas de winget se instalan de a 4** (de a 2 en modo liviano: 4 procesadores o menos, o menos de 6 GB). No todo puede ir
+  junto, y cada fila va por su carril (`InstallLane`, WingetProvider.Parallel.cs):
+  - **Junto a las demás:** instaladores propios (Inno Setup, NSIS, EXE).
+  - **De a una, pero al mismo tiempo que las otras:** lo que usa Windows Installer. Windows Installer hace una sola instalación por
+    vez: con dos juntas, una termina con 1618. Entra el MSI, los paquetes de Microsoft (Visual C++, .NET, SDK: llevan MSI adentro),
+    los «Package Cache» de WiX y los de InstallShield, la Microsoft Store y lo que no se sabe cómo se instaló (en la duda, de a una:
+    más lento, nunca choca). Si igual choca con un MSI que lanza por dentro un instalador propio, el reintento de la 2.0.48 toma el
+    turno de Windows Installer: no arranca otra de ésas hasta que termine.
+  - **Solas, al final:** App Installer (winget mismo: al actualizarse deja a winget sin poder usarse un momento, sigue siendo la
+    última), lo aprovisionado para todos los usuarios (tarea como SYSTEM), Roblox y los instaladores que se completan en su ventana.
+  - El complemento después de su programa («LibreOffice.HelpPack» espera a «LibreOffice»), y dos filas del mismo paquete, de a una.
+  - Con «Mostrar la ventana de cada instalador», de a una, como antes: hay que completarlas una por una.
+- **Las descargas anticipadas (2.0.52), de a 4** (2 en modo liviano) y hasta 7 programas adelante, para que las 4 instalaciones tengan
+  su instalador listo. Una que espera su turno de Windows Installer se sigue bajando mientras tanto.
+- Cada instalación tiene su propio «mostrar la ventana» (`Interactive`, por hilo): una que abre la ventana de su instalador no se la
+  abre a las demás. Al ejecutar sin elevar (Spotify), ya no se confunde con otro winget.exe abierto por Actualizador.
+- En la lista, con varias instalándose, se muestra la primera (no salta de una a otra).
+- Drivers, Windows Update (que ya bajaba mientras se instalaba lo demás), la Store y las páginas oficiales siguen como estaban.
+
+Pruebas nuevas (Pruebas2057.cs): los carriles, el reparto (nunca más de 4, Windows Installer de a una, el complemento después) y dos
+tandas simuladas (de a 4 con App Installer al final y solo; descargas de a 4 que winget usa).
+
+### Más liviano
+
+Pedido del usuario (07/12/2026): «que esté todo junto como estaba antes y que pese menos, es muy pesado el 7z, y optimizalo lo más que se
+pueda». El programa no cambia; cambia lo que se entrega:
+
+- **Sin lo que Actualizador nunca carga.** La entrega autónoma copiaba .NET de escritorio entero: WPF (Actualizador es WinForms: 30 MB),
+  los archivos de depuración (`mscordaccore`, `mscordbi`, `createdump`, `DiaSymReader`, `clrgc`) y decenas de ensamblados de .NET que
+  ningún ensamblado del programa referencia (`System.Text.Json`, `System.Data.Common`, `Microsoft.CSharp`, `Microsoft.VisualBasic`,
+  `System.Windows.Forms.Design`…). La herramienta nueva `build\Recortar` calcula en cada compilación qué ensamblados puede cargar el
+  programa siguiendo sus referencias, quita el resto, ajusta los `.deps.json` y al final controla que no falte ninguno (si falta, la
+  entrega no se arma). Quedan siempre los que .NET carga por nombre o por ruta: `System.Diagnostics.StackTrace` (líneas en los errores),
+  `System.Security.Cryptography.Pkcs` y `System.Diagnostics.EventLog.Messages` (los mensajes del Visor de eventos), y las fachadas.
+  La instalada pasa de **148 a 74 MB**.
+- **La portable, sin comprimir adentro.** El `.exe` de un solo archivo ya no se comprime por dentro: arranca sin descomprimir .NET en
+  memoria, que en un equipo viejo es más rápido y usa menos memoria. Pesa 74 MB (antes 63 MB comprimido, más 8 MB de bibliotecas de WPF
+  al lado que no usaba y que ya no van). El `.7z`/`.zip` de la entrega la comprime igual, y como la instalada y la portable llevan los
+  mismos archivos, la entrega completa con las dos pesa **unos 26 MB en lugar de 105**.
+- **Equipos viejos:** sin el hilo de recolección de memoria en segundo plano (`System.GC.Concurrent=false`): menos memoria e hilos.
+- `Publish.ps1` recorta antes de firmar y de calcular `SHA256SUMS.txt`; `EmpaquetarPortable.ps1`, antes de firmar y de la prueba de
+  arranque (`--comprobar-arranque`), así en GitHub se abre de verdad la ventana ya recortada.
+
+Pruebas (Pruebas2057.cs): el orden de los pasos en los guiones y lo que queda siempre.
+
 ## 2.0.56
 
 Grabación del usuario (06/12/2026 19:32, Windows 11 Pro 26H2, con la 2.0.55): pide un programa de nivel empresarial, confiable y amigable.

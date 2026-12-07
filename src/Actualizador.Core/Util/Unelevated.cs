@@ -75,6 +75,9 @@ namespace Actualizador.Core
         /// <summary>Código de salida desconocido (no se pudo leer); el llamador confirma por otro medio.</summary>
         public const int UnknownExit = int.MinValue + 1;
 
+        static readonly int OwnPid = CurrentPid();
+        static int CurrentPid() { try { using (var p = Process.GetCurrentProcess()) return p.Id; } catch { return -1; } }
+
         static Process FindNew(string exeName, HashSet<int> before, int shellPid, DateTime t0)
         {
             var sw = Stopwatch.StartNew();
@@ -84,6 +87,8 @@ namespace Actualizador.Core
                 foreach (var e in ProcessList.Snapshot(false))
                 {
                     if (!string.Equals(e.Name, exeName, StringComparison.OrdinalIgnoreCase) || before.Contains(e.Pid)) continue;
+                    // 2.0.57: con instalaciones a la vez hay otros winget.exe nuevos, abiertos por Actualizador (elevados): ésos no son.
+                    if (e.ParentPid == OwnPid) continue;
                     // Primero sólo los hijos del Explorador del escritorio; pasados unos segundos, cualquiera nuevo (por si
                     // lo creó otro proceso del Explorador).
                     if (shellPid > 0 && e.ParentPid != shellPid && sw.ElapsedMilliseconds < 5000) continue;

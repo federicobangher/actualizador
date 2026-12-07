@@ -15,7 +15,8 @@ namespace Actualizador.Updates
     /// Descarga anticipada de los instaladores de winget. Antes cada programa se bajaba recién en su turno: con 40 actualizaciones,
     /// la tanda era descargar, instalar, descargar, instalar… y la red quedaba quieta mientras se instalaba (y el disco, mientras se
     /// bajaba). Ahora, mientras se instala uno, se bajan los siguientes (2 a la vez; 1 en modo liviano; como mucho
-    /// <see cref="Lookahead"/> adelante, para no llenar el disco) con «winget download» de la MISMA versión que se va a instalar.
+    /// <see cref="Lookahead"/> adelante, para no llenar el disco; 2.0.57: instalando de a 4, se bajan de a 4 —2 en modo liviano— y hasta
+    /// 7 adelante) con «winget download» de la MISMA versión que se va a instalar.
     ///
     /// Cada archivo bajado se deja donde winget busca, antes de descargar, una descarga anterior del mismo instalador:
     /// %TEMP%\WinGet\&lt;Id&gt;.&lt;Versión&gt;\&lt;SHA-256&gt;. winget calcula el SHA-256 de ese archivo y lo compara con el de su catálogo; sólo
@@ -28,8 +29,11 @@ namespace Actualizador.Updates
         /// <summary>Descargas anticipadas activadas (las pruebas y el modo diagnóstico la pueden apagar).</summary>
         public static bool PrefetchEnabled = true;
 
-        /// <summary>Cuántos programas adelante del que se instala se bajan, como mucho.</summary>
+        /// <summary>Cuántos programas adelante del que se instala se bajan, como mucho (2.0.57: más uno por cada instalación a la vez).</summary>
         public const int Lookahead = 3;
+
+        /// <summary>2.0.57: descargas a la vez cuando se instala de a varias: 4 (2 en modo liviano).</summary>
+        public static int DownloadsAtOnce(bool light) { return light ? 2 : 4; }
 
         /// <summary>Sólo para las pruebas: reemplaza «winget download» (recibe los argumentos y la carpeta; devuelve el resultado).</summary>
         internal Func<string, string, ProcResult> DownloadForTests;
@@ -149,7 +153,8 @@ namespace Actualizador.Updates
             readonly List<Thread> workers = new List<Thread>();
             readonly object gate = new object();
             readonly string root;
-            int current = -1;
+            int current = -1;          // 2.0.57: la más adelantada de la lista que ya empezó a instalarse
+            int window = Lookahead;    // cuántas adelante de ésa se bajan
             volatile bool stopping;
             readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
             int used, ready;
@@ -163,6 +168,15 @@ namespace Actualizador.Updates
 
             /// <summary>Arranca las descargas para <paramref name="ordered"/> (en el orden en que se van a instalar), o null si no corresponde.</summary>
             public static Prefetcher Start(WingetProvider owner, UpdateContext ctx, List<UpdateCandidate> ordered, string native)
+            {
+                return Start(owner, ctx, ordered, native, 1);
+            }
+
+            /// <summary>
+            /// 2.0.57: con <paramref name="installsAtOnce"/> instalaciones a la vez, se bajan de a 4 (2 en modo liviano) y más adelante
+            /// (las que se van a necesitar enseguida).
+            /// </summary>
+            public static Prefetcher Start(WingetProvider owner, UpdateContext ctx, List<UpdateCandidate> ordered, string native, int installsAtOnce)
             {
                 if (!PrefetchEnabled || ordered == null || ctx == null) return null;
                 if (owner.RunForTests != null && owner.DownloadForTests == null) return null;              // pruebas de instalación: como siempre
@@ -178,8 +192,9 @@ namespace Actualizador.Updates
                 }
                 int eligible = p.items.FindAll(delegate(Item i) { return i.State == State.Queued; }).Count;
                 if (eligible < 2) return null;   // con uno solo no hay nada que adelantar
-                int n = Performance.Light ? 1 : 2;
-                Log.Info("winget: descarga anticipada de " + eligible + " instaladores (" + n + " a la vez, hasta " + Lookahead + " adelante)");
+                int n = installsAtOnce > 1 ? DownloadsAtOnce(Performance.Light) : (Performance.Light ? 1 : 2);
+                if (installsAtOnce > 1) p.window = Lookahead + installsAtOnce;
+                Log.Info("winget: descarga anticipada de " + eligible + " instaladores (" + n + " a la vez, hasta " + p.window + " adelante)");
                 for (int i = 0; i < n; i++)
                 {
                     var t = new Thread(p.Work);
@@ -198,15 +213,18 @@ namespace Actualizador.Updates
                 return -1;
             }
 
-            /// <summary>Le toca instalarse a <paramref name="c"/>: lo anterior que no arrancó ya no se baja (winget lo baja en su turno).</summary>
+            /// <summary>
+            /// Le toca instalarse a <paramref name="c"/>: si su descarga no empezó, ya no se hace (winget lo baja en su turno). 2.0.57: sólo
+            /// ésa; con varias a la vez, las anteriores que esperan su turno (Windows Installer, de a una) se siguen bajando.
+            /// </summary>
             public void Reached(UpdateCandidate c)
             {
                 lock (gate)
                 {
                     int i = IndexOf(c);
                     if (i < 0) return;
-                    current = i;
-                    for (int k = 0; k <= i; k++) if (items[k].State == State.Queued) items[k].State = State.Skipped;
+                    if (i > current) current = i;
+                    if (items[i].State == State.Queued) items[i].State = State.Skipped;
                     Monitor.PulseAll(gate);
                 }
             }
@@ -261,11 +279,11 @@ namespace Actualizador.Updates
                         {
                             if (stopping || ctx.CancelRequested) return;
                             bool pending = false;
-                            for (int k = current + 1; k < items.Count; k++)
+                            for (int k = 0; k < items.Count; k++)
                             {
                                 if (items[k].State != State.Queued) continue;
                                 pending = true;
-                                if (k > current + Lookahead) break;
+                                if (k > current + window) break;
                                 it = items[k];
                                 it.State = State.Running;
                                 break;

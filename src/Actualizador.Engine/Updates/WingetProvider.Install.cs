@@ -88,282 +88,293 @@ namespace Actualizador.Updates
             string native = ctx.Os != null ? ctx.Os.NativeArchitecture : "";
             bool interactiveAsked = Interactive;
             var ordered = InstallOrder(items);
+            // 2.0.57 (usuario, 07/12/2026: «¿podés hacer que la descarga y la instalación sean de a 4 a la vez?»): de a 4 (WingetProvider.Parallel.cs).
+            int lanes = InstallsAtOnce(interactiveAsked);
             // 2.0.52: mientras se instala uno, se bajan los instaladores de los siguientes (WingetProvider.Prefetch.cs).
             Prefetcher prefetch = null;
-            try { prefetch = Prefetcher.Start(this, ctx, ordered, native); }
+            try { prefetch = Prefetcher.Start(this, ctx, ordered, native, lanes); }
             catch (Exception ex) { Log.Warn("winget: descarga anticipada: " + ex.Message); }
             try
             {
-                foreach (var c in ordered)
-                {
-                    Interactive = interactiveAsked;
-                    if (prefetch != null) prefetch.Reached(c);
-                    if (ctx.CancelRequested) { c.Status = UpdateStatus.Pendiente; c.Result = "Cancelada antes de empezar"; changed(c); continue; }
-                    var w = c.ProviderTag as WingetRow;
-                    if (w == null || w.IdTruncated) { c.Status = UpdateStatus.Fallida; c.Result = "Identificador no utilizable"; changed(c); continue; }
-                    if (!IsSafeId(w.Id) || (w.Source.Length > 0 && !IsSafeSource(w.Source)))
-                    {
-                        // El texto viene de la salida de winget: no se le permite colar argumentos.
-                        c.Status = UpdateStatus.Fallida;
-                        c.Result = "Identificador con caracteres no permitidos: no se ejecuta";
-                        Log.Warn("Se rechazó el identificador de winget " + w.Id + " / origen " + w.Source);
-                        changed(c);
-                        continue;
-                    }
-                    // 2.0.40: un instalador que no se puede ejecutar en silencio (Npcap gratuito) se abre directamente con su ventana
-                    // (winget --interactive). Sin nadie frente a la pantalla o sin permiso de la política, no: quedaría esperando un clic.
-                    string windowOnly = Interactive ? null : InstallerRules.WindowOnly(w.Name, w.Id);
-                    if (windowOnly != null)
-                    {
-                        if (Unattended || !(UpdateManager.PolicyForTests ?? Policy.Current).AllowInteractiveInstallers)
-                        {
-                            c.Status = UpdateStatus.Fallida;
-                            c.Result = char.ToUpperInvariant(windowOnly[0]) + windowOnly.Substring(1) + ": " +
-                                       (Unattended ? "sin nadie frente a la pantalla no se abre su instalador. Actualizalo desde la ventana de Actualizador: se abre su instalador y se completa con unos clics"
-                                                   : "la política de la empresa no permite instaladores con ventana");
-                            changed(c);
-                            continue;
-                        }
-                        Log.Info(c.Name + ": " + windowOnly + ": se instala con la ventana de su instalador (winget --interactive)");
-                        Interactive = true;
-                    }
-                    c.Status = UpdateStatus.Instalando;
-                    c.Result = windowOnly != null ? "Completá la instalación en la ventana de su instalador" : "";
-                    changed(c);
-                    ctx.Report("Actualizando " + c.Name + " (" + w.Id + ") a " + c.AvailableVersion + "…");
-                    // 2.0.20: paquete aprovisionado para todos los usuarios.
-                    if (w.MachineScope) { InstallMachine(ctx, c, w, changed); changed(c); continue; }
-                    // 2.0.20: Roblox (su paquete de winget pasó a «portable» y winget ya no puede actualizar lo instalado).
-                    if (RobloxPlayer.Handles(w)) { RobloxPlayer.Install(ctx, c, w, Interactive, changed); changed(c); continue; }
-                    bool store = w.Source.Equals("msstore", StringComparison.OrdinalIgnoreCase);
-                    // Una copia portable no la toca el instalador oficial: no se cierran sus procesos ni se comparan sus archivos.
-                    var prog = store || w.PortableCopy ? null : FindProgram(ctx.Programs, w.Name, w.Version);
-                    string before = c.InstalledVersion;
-                    string expected = PinnedVersion(w);
-                    // Versión de los archivos ANTES de instalar: para saber después si cambiaron aunque el registro no.
-                    string filesBefore = "";
-                    if (prog != null) { try { string ignored; filesBefore = FilesVersion(prog, before, out ignored); } catch { filesBefore = ""; } }
-
-                    // Abierto en segundo plano (Epic Games Launcher): su MSI termina con 1603.
-                    string openNames = store ? null : HandleRunning(ctx, c, prog, changed);
-
-                    // La arquitectura instalada: winget elige la del equipo, y sobre un TeamViewer de 32 bits
-                    // el instalador de 64 aborta con el código 2. Se le pide la misma que está instalada.
-                    string archArg = null, installedArch = "";
-                    if (Modern && !store)
-                    {
-                        installedArch = ProgramRules.DetectArchitecture(prog, native, BrowserProvider.PeArch);
-                        archArg = ProgramRules.WingetArchitecture(installedArch, native);
-                        if (archArg != null) Log.Info(c.Name + ": está instalado en " + archArg + " (el equipo es " + native + "): se actualiza con --architecture " + archArg);
-                    }
-                    // Nunca una versión más vieja que la ofrecida o que la instalada (WinRAR 7.01 sobre la 7.23).
-                    Func<string, string> guard = delegate(string line) { return DowngradeGuard(line, w.Id, c.AvailableVersion, before); };
-                    bool pinned = expected != null;
-                    string baseArgs = UpgradeArgs(w, "upgrade", pinned);
-                    string args = baseArgs + (archArg != null ? " --architecture " + archArg : "");
-                    var last = new StringBuilder();
-                    // Si su instalador se está bajando por adelantado, se espera a que termine (winget lo usa en vez de bajarlo de nuevo).
-                    if (prefetch != null) { prefetch.WaitFor(c, changed); c.Result = windowOnly != null ? "Completá la instalación en la ventana de su instalador" : ""; changed(c); }
-                    ProcResult r = RunUpgrade(args, last, guard);
-                    if (prefetch != null) prefetch.Finished(c, r.Out);
-                    int attempts = 1;
-                    string directNote = null;
-                    uint code = unchecked((uint)r.ExitCode);
-
-                    // Con --version, winget responde «no hay actualización aplicable» (0x8A15002B) o «ningún
-                    // instalador aplicable» (0x8A150010) por cualquier motivo, incluso cuando la versión nueva usa
-                    // otra tecnología de instalación (sin --version eso es 0x8A15008E y tiene arreglo). Se repite
-                    // sin fijar la versión: winget dice la causa real, y la guardia sigue impidiendo una más vieja.
-                    if (pinned && IsNotApplicable(code) && Usable(r, ctx))
-                    {
-                        ProcResult free = RunUpgrade(UpgradeArgs(w, "upgrade", false) + (archArg != null ? " --architecture " + archArg : ""), last, guard);
-                        if (free.Aborted && !ctx.CancelRequested)
-                            Log.Info(c.Name + ": sin --version winget elegía una versión más vieja (" + free.AbortReason + "); se conserva la respuesta anterior");
-                        else
-                        {
-                            Log.Info(c.Name + ": sin --version winget respondió " + free.Describe());
-                            r = free;
-                            code = unchecked((uint)r.ExitCode);
-                            pinned = false;
-                            baseArgs = UpgradeArgs(w, "upgrade", false);
-                            args = baseArgs + (archArg != null ? " --architecture " + archArg : "");
-                        }
-                    }
-
-                    // Con «--scope» winget no encontró un instalador para ese alcance (el manifiesto no lo declara): se repite sin él.
-                    if (w.InstallInsteadOfUpgrade && w.Scope.Length > 0 && Usable(r, ctx) && IsNotApplicable(code))
-                    {
-                        Log.Info(c.Name + ": winget no tiene un instalador declarado para el alcance «" + w.Scope + "»; se repite sin --scope");
-                        w.Scope = "";
-                        baseArgs = UpgradeArgs(w, "upgrade", pinned);
-                        args = baseArgs + (archArg != null ? " --architecture " + archArg : "");
-                        r = RunUpgrade(args, last, guard);
-                        code = unchecked((uint)r.ExitCode);
-                    }
-
-                    // El instalador no admite correr como administrador (Spotify y otras apps «sólo para el usuario»): con
-                    // Actualizador elevado no se actualizaban nunca. Se repite lo mismo como el usuario, sin elevar.
-                    if (ctx.IsAdmin && Usable(r, ctx) && ProhibitsElevation(code) && !store)
-                    {
-                        ctx.Report(c.Name + ": su instalador no admite ejecutarse como administrador; se actualiza como tu usuario, sin elevar…");
-                        InstallerSupport.Progress(c, changed, "Actualizando sin elevar (el instalador no admite administrador)…");
-                        var u = RunUnelevated(args);
-                        if (u.Started)
-                        {
-                            // Sin el código (no se encontró el proceso): se da por terminado y lo decide la versión instalada (ConfirmInstalled).
-                            if (u.ExitCode == Unelevated.UnknownExit) u.ExitCode = 0;
-                            r = u;
-                            code = unchecked((uint)r.ExitCode);
-                            lock (last) { last.Length = 0; last.Append("winget sin elevar: " + r.Describe()); }
-                            Log.Info(c.Name + ": winget sin elevar terminó: " + r.Describe());
-                        }
-                        else
-                        {
-                            directNote = "tampoco se pudo ejecutar sin elevar: " + u.StartError + ". Abrí Actualizador sin «Ejecutar como administrador» y actualizalo desde ahí";
-                            Log.Warn(c.Name + ": " + directNote);
-                        }
-                    }
-
-                    // Sin instalador para esa arquitectura: sólo un MSI se puede pasar a la que elija winget
-                    // (reemplaza al instalado). Un EXE dejaría dos copias o abortaría: se explica y no se toca.
-                    if (archArg != null && Usable(r, ctx) && IsNotApplicable(code))
-                    {
-                        if (!ProgramRules.CanSwitchArchitecture(prog))
-                        {
-                            c.Status = UpdateStatus.Fallida;
-                            c.Result = ProgramRules.ArchitectureBlockedText(expected ?? c.AvailableVersion, installedArch, native, w.Id);
-                            Log.Warn(c.Name + ": " + c.Result);
-                            changed(c);
-                            continue;
-                        }
-                        ctx.Report(c.Name + ": winget no publica la versión nueva para " + archArg + "; se instala la que elija winget (es MSI: reemplaza a la instalada)…");
-                        archArg = null;
-                        pinned = expected != null;
-                        baseArgs = UpgradeArgs(w, "upgrade", pinned);
-                        args = baseArgs;
-                        r = RunUpgrade(args, last, guard);
-                        code = unchecked((uint)r.ExitCode);
-                        if (pinned && IsNotApplicable(code) && Usable(r, ctx))
-                        {
-                            ProcResult free = RunUpgrade(UpgradeArgs(w, "upgrade", false), last, guard);
-                            if (!free.Aborted || ctx.CancelRequested)
-                            {
-                                r = free;
-                                code = unchecked((uint)r.ExitCode);
-                                pinned = false;
-                                baseArgs = UpgradeArgs(w, "upgrade", false);
-                                args = baseArgs;
-                            }
-                        }
-                    }
-
-                    // La versión nueva usa otro tipo de instalador (Double Commander): se reinstala, verificada.
-                    if (r.Started && !r.TimedOut && !r.Aborted && !ctx.CancelRequested && code == WingetDirect.TechMismatch)
-                    {
-                        // 2.0.50: el manifiesto nuevo dice «portable» por error (Logi Options+): es el mismo instalador y se actualiza encima.
-                        DirectAttempt same = TryDirect(ctx, c, changed, delegate { return WingetDirect.TryInPlaceForMislabeled(ctx, c, w, Interactive, changed); });
-                        if (same.Handled) { changed(c); continue; }
-                        Log.Info(c.Name + ": actualización encima no disponible: " + same.NotApplicable);
-                        ctx.Report(c.Name + ": la versión nueva usa otro tipo de instalador; se reinstala (primero se descarga y verifica la nueva)…");
-                        string installArgs = UpgradeArgs(w, "install") + (archArg != null ? " --architecture " + archArg : "");
-                        DirectAttempt d = TryDirect(ctx, c, changed, delegate { return WingetDirect.TryReinstall(ctx, c, w, Interactive, changed, delegate { return RunUpgrade(installArgs, last, guard); }, windowForInstallerOnly,
-                                                                                    delegate(string folder, string version) { return RunUpgrade(DownloadArgs(w, version, folder), last, null); }); });
-                        if (d.Handled) { changed(c); continue; }
-                        directNote = d.NotApplicable;
-                        Log.Info(c.Name + ": reinstalación no disponible: " + directNote);
-                    }
-
-                    // Hash viejo en el catálogo (GOM Player) o corte de red: se prueba el instalador oficial
-                    // del mismo manifiesto, verificado, sin esperar más intentos de winget.
-                    if (r.Started && !r.TimedOut && !r.Aborted && !ctx.CancelRequested && WingetDirect.Applies(code))
-                    {
-                        ctx.Report(WingetDirect.Why(code, c.Name));
-                        string output = r.Out + "\n" + r.Err;
-                        uint failed = code;
-                        DirectAttempt d = TryDirect(ctx, c, changed, delegate { return WingetDirect.TryInstall(ctx, c, w, output, failed, Interactive, changed); });
-                        if (d.Handled) { changed(c); continue; }
-                        directNote = d.NotApplicable;
-                        Log.Info(c.Name + ": vía directa no disponible: " + directNote);
-                    }
-
-                    // Sigue sin haber un instalador aplicable: el manifiesto oficial dice por qué (alcance equipo/
-                    // usuario, arquitectura, Windows mínimo). Si la única diferencia es el alcance de un instalador
-                    // NSIS o Inno Setup (TeraBox instalado para el usuario y publicado «para el equipo»), winget no
-                    // lo actualiza nunca, pero el instalador oficial sí: se usa ése, verificado con su SHA-256.
-                    if (Usable(r, ctx) && IsNotApplicable(code))
-                    {
-                        ctx.Report(c.Name + ": winget no tiene un instalador aplicable; se revisa su manifiesto oficial…");
-                        string output = r.Out + "\n" + r.Err;
-                        uint failed = code;
-                        DirectAttempt d = TryDirect(ctx, c, changed, delegate { return WingetDirect.TryInstall(ctx, c, w, output, failed, Interactive, changed); });
-                        if (d.Handled) { changed(c); continue; }
-                        directNote = d.NotApplicable;
-                        Log.Info(c.Name + ": sin instalador aplicable: " + directNote);
-                    }
-
-                    // Sin vía directa, los cortes de red se reintentan con winget.
-                    while (attempts < MaxAttempts && r.Started && !r.TimedOut && !r.Aborted && IsTransientNetwork(unchecked((uint)r.ExitCode)) && !ctx.CancelRequested)
-                    {
-                        attempts++;
-                        ctx.Report("winget no pudo descargar " + c.Name + " (" + Describe(unchecked((uint)r.ExitCode)) + "); reintento " + attempts + " de " + MaxAttempts + " en 10 segundos…");
-                        c.Result = "Reintentando la descarga (" + attempts + " de " + MaxAttempts + ")";
-                        changed(c);
-                        for (int s = 0; s < 10 && !ctx.CancelRequested; s++) System.Threading.Thread.Sleep(1000);
-                        if (ctx.CancelRequested) break;
-                        r = RunUpgrade(args, last, guard);
-                    }
-                    // 2.0.48 (diagnóstico del 28/11/2026, 19:52): después del SDK de .NET (que termina de instalar en segundo plano),
-                    // GameInput y los dos Visual C++ fallaron con «hay otra instalación en curso» (1618) y en la búsqueda siguiente se
-                    // instalaron sin problema. Se espera a que Windows Installer quede libre (hasta 10 minutos) y se repite una vez.
-                    if (Usable(r, ctx) && IsInstallInProgress(unchecked((uint)r.ExitCode), r.Out + " " + r.Err))
-                    {
-                        ctx.Report(c.Name + ": hay otra instalación de Windows Installer en curso; se espera a que termine y se reintenta…");
-                        InstallerSupport.Progress(c, changed, "Esperando que termine otra instalación en curso…");
-                        bool free = MsiBusy.WaitUntilFree(ctx, MsiBusy.MaxWaitMs);
-                        Log.Info(c.Name + ": " + (free ? "Windows Installer quedó libre" : "Windows Installer sigue ocupado después de " + MsiBusy.MaxWaitMs / 60000 + " minutos") + "; se reintenta");
-                        if (!ctx.CancelRequested)
-                        {
-                            attempts++;
-                            r = RunUpgrade(args, last, guard);
-                            code = unchecked((uint)r.ExitCode);
-                        }
-                    }
-
-                    // 2.0.48: el MSI pide «ALLUSERS=1» porque la copia instalada es para todos los usuarios (GridCraft, PdfCraft, WordCraft):
-                    // se repite pidiéndoselo (winget lo agrega a los argumentos del instalador). Sólo si lo instalado es para el equipo.
-                    if (Usable(r, ctx) && !store && unchecked((uint)r.ExitCode) == 0x8A150049 && (prog == null || !"Usuario".Equals(prog.Scope, StringComparison.OrdinalIgnoreCase)) &&
-                        args.IndexOf("--custom", StringComparison.Ordinal) < 0 && MsiLogAnalyzer.AsksForAllUsers(r.Out + "\n" + r.Err))
-                    {
-                        ctx.Report(c.Name + ": está instalado para todos los usuarios y su instalador pide ALLUSERS=1; se actualiza para todos…");
-                        InstallerSupport.Progress(c, changed, "Actualizando para todos los usuarios (ALLUSERS=1)…");
-                        Log.Info(c.Name + ": el registro del instalador pide ALLUSERS=1 (instalado para todos los usuarios); se repite con --custom ALLUSERS=1");
-                        args = args + " --custom " + ProcessRunner.QuoteArg("ALLUSERS=1");
-                        attempts++;
-                        r = RunUpgrade(args, last, guard);
-                        code = unchecked((uint)r.ExitCode);
-                    }
-
-                    string lastLine;
-                    lock (last) lastLine = last.ToString();
-                    // El instalador falló: la causa real está en el registro de Windows Installer que dejó winget.
-                    string diagnosis = "";
-                    if (r.Started && !r.TimedOut && !r.Aborted && r.ExitCode != 0 && InstallerExitCode(r.Out + " " + r.Err) != null)
-                        diagnosis = MsiLogAnalyzer.ExplainFromWingetOutput(r.Out + "\n" + r.Err);
-                    ApplyResult(c, r, lastLine, attempts, directNote, Interactive, diagnosis, openNames);
-                    if (c.Status == UpdateStatus.Fallida && !ctx.IsAdmin && !store && NeedsAdminHint(prog, code, r.Out + " " + r.Err))
-                        c.Result = c.Result.TrimEnd('.') + ". " + NotAdminHint;
-                    // winget se actualizó a sí mismo: su carpeta cambió.
-                    if (IsWingetItself(w.Id) && r.Started && RunForTests == null) RefreshExe("se actualizó App Installer");
-                    if ((c.Status == UpdateStatus.Instalada || c.Status == UpdateStatus.RequiereReinicio) && !store)
-                        ConfirmInstalled(ctx, c, w, before, c.AvailableVersion, pinned, prog, openNames, filesBefore);
-                    changed(c);
-                }
+                if (lanes > 1) InstallInParallel(ctx, ordered, lanes, prefetch, native, interactiveAsked, changed);
+                else foreach (var c in ordered) InstallOne(ctx, c, prefetch, native, interactiveAsked, changed);
             }
             finally
             {
                 Interactive = interactiveAsked;
                 if (prefetch != null) { try { prefetch.Stop(); } catch (Exception ex) { Log.Warn("winget: fin de las descargas anticipadas: " + ex.Message); } }
             }
+        }
+
+        /// <summary>Un programa de winget, de principio a fin (antes era el cuerpo del bucle de <see cref="Install"/>).</summary>
+        void InstallOne(UpdateContext ctx, UpdateCandidate c, Prefetcher prefetch, string native, bool interactiveAsked, Action<UpdateCandidate> changed)
+        {
+            Interactive = interactiveAsked;
+            if (prefetch != null) prefetch.Reached(c);
+            if (ctx.CancelRequested) { c.Status = UpdateStatus.Pendiente; c.Result = "Cancelada antes de empezar"; changed(c); return; }
+            var w = c.ProviderTag as WingetRow;
+            if (w == null || w.IdTruncated) { c.Status = UpdateStatus.Fallida; c.Result = "Identificador no utilizable"; changed(c); return; }
+            if (!IsSafeId(w.Id) || (w.Source.Length > 0 && !IsSafeSource(w.Source)))
+            {
+                // El texto viene de la salida de winget: no se le permite colar argumentos.
+                c.Status = UpdateStatus.Fallida;
+                c.Result = "Identificador con caracteres no permitidos: no se ejecuta";
+                Log.Warn("Se rechazó el identificador de winget " + w.Id + " / origen " + w.Source);
+                changed(c);
+                return;
+            }
+            // 2.0.40: un instalador que no se puede ejecutar en silencio (Npcap gratuito) se abre directamente con su ventana
+            // (winget --interactive). Sin nadie frente a la pantalla o sin permiso de la política, no: quedaría esperando un clic.
+            string windowOnly = Interactive ? null : InstallerRules.WindowOnly(w.Name, w.Id);
+            if (windowOnly != null)
+            {
+                if (Unattended || !(UpdateManager.PolicyForTests ?? Policy.Current).AllowInteractiveInstallers)
+                {
+                    c.Status = UpdateStatus.Fallida;
+                    c.Result = char.ToUpperInvariant(windowOnly[0]) + windowOnly.Substring(1) + ": " +
+                               (Unattended ? "sin nadie frente a la pantalla no se abre su instalador. Actualizalo desde la ventana de Actualizador: se abre su instalador y se completa con unos clics"
+                                           : "la política de la empresa no permite instaladores con ventana");
+                    changed(c);
+                    return;
+                }
+                Log.Info(c.Name + ": " + windowOnly + ": se instala con la ventana de su instalador (winget --interactive)");
+                Interactive = true;
+            }
+            c.Status = UpdateStatus.Instalando;
+            c.Result = windowOnly != null ? "Completá la instalación en la ventana de su instalador" : "";
+            changed(c);
+            ctx.Report("Actualizando " + c.Name + " (" + w.Id + ") a " + c.AvailableVersion + "…");
+            // 2.0.20: paquete aprovisionado para todos los usuarios.
+            if (w.MachineScope) { InstallMachine(ctx, c, w, changed); changed(c); return; }
+            // 2.0.20: Roblox (su paquete de winget pasó a «portable» y winget ya no puede actualizar lo instalado).
+            if (RobloxPlayer.Handles(w)) { RobloxPlayer.Install(ctx, c, w, Interactive, changed); changed(c); return; }
+            bool store = w.Source.Equals("msstore", StringComparison.OrdinalIgnoreCase);
+            // Una copia portable no la toca el instalador oficial: no se cierran sus procesos ni se comparan sus archivos.
+            var prog = store || w.PortableCopy ? null : FindProgram(ctx.Programs, w.Name, w.Version);
+            string before = c.InstalledVersion;
+            string expected = PinnedVersion(w);
+            // Versión de los archivos ANTES de instalar: para saber después si cambiaron aunque el registro no.
+            string filesBefore = "";
+            if (prog != null) { try { string ignored; filesBefore = FilesVersion(prog, before, out ignored); } catch { filesBefore = ""; } }
+
+            // Abierto en segundo plano (Epic Games Launcher): su MSI termina con 1603.
+            string openNames = store ? null : HandleRunning(ctx, c, prog, changed);
+
+            // La arquitectura instalada: winget elige la del equipo, y sobre un TeamViewer de 32 bits
+            // el instalador de 64 aborta con el código 2. Se le pide la misma que está instalada.
+            string archArg = null, installedArch = "";
+            if (Modern && !store)
+            {
+                installedArch = ProgramRules.DetectArchitecture(prog, native, BrowserProvider.PeArch);
+                archArg = ProgramRules.WingetArchitecture(installedArch, native);
+                if (archArg != null) Log.Info(c.Name + ": está instalado en " + archArg + " (el equipo es " + native + "): se actualiza con --architecture " + archArg);
+            }
+            // Nunca una versión más vieja que la ofrecida o que la instalada (WinRAR 7.01 sobre la 7.23).
+            Func<string, string> guard = delegate(string line) { return DowngradeGuard(line, w.Id, c.AvailableVersion, before); };
+            bool pinned = expected != null;
+            string baseArgs = UpgradeArgs(w, "upgrade", pinned);
+            string args = baseArgs + (archArg != null ? " --architecture " + archArg : "");
+            var last = new StringBuilder();
+            // Si su instalador se está bajando por adelantado, se espera a que termine (winget lo usa en vez de bajarlo de nuevo).
+            if (prefetch != null) { prefetch.WaitFor(c, changed); c.Result = windowOnly != null ? "Completá la instalación en la ventana de su instalador" : ""; changed(c); }
+            ProcResult r = RunUpgrade(args, last, guard);
+            if (prefetch != null) prefetch.Finished(c, r.Out);
+            int attempts = 1;
+            string directNote = null;
+            uint code = unchecked((uint)r.ExitCode);
+
+            // Con --version, winget responde «no hay actualización aplicable» (0x8A15002B) o «ningún
+            // instalador aplicable» (0x8A150010) por cualquier motivo, incluso cuando la versión nueva usa
+            // otra tecnología de instalación (sin --version eso es 0x8A15008E y tiene arreglo). Se repite
+            // sin fijar la versión: winget dice la causa real, y la guardia sigue impidiendo una más vieja.
+            if (pinned && IsNotApplicable(code) && Usable(r, ctx))
+            {
+                ProcResult free = RunUpgrade(UpgradeArgs(w, "upgrade", false) + (archArg != null ? " --architecture " + archArg : ""), last, guard);
+                if (free.Aborted && !ctx.CancelRequested)
+                    Log.Info(c.Name + ": sin --version winget elegía una versión más vieja (" + free.AbortReason + "); se conserva la respuesta anterior");
+                else
+                {
+                    Log.Info(c.Name + ": sin --version winget respondió " + free.Describe());
+                    r = free;
+                    code = unchecked((uint)r.ExitCode);
+                    pinned = false;
+                    baseArgs = UpgradeArgs(w, "upgrade", false);
+                    args = baseArgs + (archArg != null ? " --architecture " + archArg : "");
+                }
+            }
+
+            // Con «--scope» winget no encontró un instalador para ese alcance (el manifiesto no lo declara): se repite sin él.
+            if (w.InstallInsteadOfUpgrade && w.Scope.Length > 0 && Usable(r, ctx) && IsNotApplicable(code))
+            {
+                Log.Info(c.Name + ": winget no tiene un instalador declarado para el alcance «" + w.Scope + "»; se repite sin --scope");
+                w.Scope = "";
+                baseArgs = UpgradeArgs(w, "upgrade", pinned);
+                args = baseArgs + (archArg != null ? " --architecture " + archArg : "");
+                r = RunUpgrade(args, last, guard);
+                code = unchecked((uint)r.ExitCode);
+            }
+
+            // El instalador no admite correr como administrador (Spotify y otras apps «sólo para el usuario»): con
+            // Actualizador elevado no se actualizaban nunca. Se repite lo mismo como el usuario, sin elevar.
+            if (ctx.IsAdmin && Usable(r, ctx) && ProhibitsElevation(code) && !store)
+            {
+                ctx.Report(c.Name + ": su instalador no admite ejecutarse como administrador; se actualiza como tu usuario, sin elevar…");
+                InstallerSupport.Progress(c, changed, "Actualizando sin elevar (el instalador no admite administrador)…");
+                var u = RunUnelevated(args);
+                if (u.Started)
+                {
+                    // Sin el código (no se encontró el proceso): se da por terminado y lo decide la versión instalada (ConfirmInstalled).
+                    if (u.ExitCode == Unelevated.UnknownExit) u.ExitCode = 0;
+                    r = u;
+                    code = unchecked((uint)r.ExitCode);
+                    lock (last) { last.Length = 0; last.Append("winget sin elevar: " + r.Describe()); }
+                    Log.Info(c.Name + ": winget sin elevar terminó: " + r.Describe());
+                }
+                else
+                {
+                    directNote = "tampoco se pudo ejecutar sin elevar: " + u.StartError + ". Abrí Actualizador sin «Ejecutar como administrador» y actualizalo desde ahí";
+                    Log.Warn(c.Name + ": " + directNote);
+                }
+            }
+
+            // Sin instalador para esa arquitectura: sólo un MSI se puede pasar a la que elija winget
+            // (reemplaza al instalado). Un EXE dejaría dos copias o abortaría: se explica y no se toca.
+            if (archArg != null && Usable(r, ctx) && IsNotApplicable(code))
+            {
+                if (!ProgramRules.CanSwitchArchitecture(prog))
+                {
+                    c.Status = UpdateStatus.Fallida;
+                    c.Result = ProgramRules.ArchitectureBlockedText(expected ?? c.AvailableVersion, installedArch, native, w.Id);
+                    Log.Warn(c.Name + ": " + c.Result);
+                    changed(c);
+                    return;
+                }
+                ctx.Report(c.Name + ": winget no publica la versión nueva para " + archArg + "; se instala la que elija winget (es MSI: reemplaza a la instalada)…");
+                archArg = null;
+                pinned = expected != null;
+                baseArgs = UpgradeArgs(w, "upgrade", pinned);
+                args = baseArgs;
+                r = RunUpgrade(args, last, guard);
+                code = unchecked((uint)r.ExitCode);
+                if (pinned && IsNotApplicable(code) && Usable(r, ctx))
+                {
+                    ProcResult free = RunUpgrade(UpgradeArgs(w, "upgrade", false), last, guard);
+                    if (!free.Aborted || ctx.CancelRequested)
+                    {
+                        r = free;
+                        code = unchecked((uint)r.ExitCode);
+                        pinned = false;
+                        baseArgs = UpgradeArgs(w, "upgrade", false);
+                        args = baseArgs;
+                    }
+                }
+            }
+
+            // La versión nueva usa otro tipo de instalador (Double Commander): se reinstala, verificada.
+            if (r.Started && !r.TimedOut && !r.Aborted && !ctx.CancelRequested && code == WingetDirect.TechMismatch)
+            {
+                // 2.0.50: el manifiesto nuevo dice «portable» por error (Logi Options+): es el mismo instalador y se actualiza encima.
+                DirectAttempt same = TryDirect(ctx, c, changed, delegate { return WingetDirect.TryInPlaceForMislabeled(ctx, c, w, Interactive, changed); });
+                if (same.Handled) { changed(c); return; }
+                Log.Info(c.Name + ": actualización encima no disponible: " + same.NotApplicable);
+                ctx.Report(c.Name + ": la versión nueva usa otro tipo de instalador; se reinstala (primero se descarga y verifica la nueva)…");
+                string installArgs = UpgradeArgs(w, "install") + (archArg != null ? " --architecture " + archArg : "");
+                DirectAttempt d = TryDirect(ctx, c, changed, delegate { return WingetDirect.TryReinstall(ctx, c, w, Interactive, changed, delegate { return RunUpgrade(installArgs, last, guard); }, windowForInstallerOnly,
+                                                                            delegate(string folder, string version) { return RunUpgrade(DownloadArgs(w, version, folder), last, null); }); });
+                if (d.Handled) { changed(c); return; }
+                directNote = d.NotApplicable;
+                Log.Info(c.Name + ": reinstalación no disponible: " + directNote);
+            }
+
+            // Hash viejo en el catálogo (GOM Player) o corte de red: se prueba el instalador oficial
+            // del mismo manifiesto, verificado, sin esperar más intentos de winget.
+            if (r.Started && !r.TimedOut && !r.Aborted && !ctx.CancelRequested && WingetDirect.Applies(code))
+            {
+                ctx.Report(WingetDirect.Why(code, c.Name));
+                string output = r.Out + "\n" + r.Err;
+                uint failed = code;
+                DirectAttempt d = TryDirect(ctx, c, changed, delegate { return WingetDirect.TryInstall(ctx, c, w, output, failed, Interactive, changed); });
+                if (d.Handled) { changed(c); return; }
+                directNote = d.NotApplicable;
+                Log.Info(c.Name + ": vía directa no disponible: " + directNote);
+            }
+
+            // Sigue sin haber un instalador aplicable: el manifiesto oficial dice por qué (alcance equipo/
+            // usuario, arquitectura, Windows mínimo). Si la única diferencia es el alcance de un instalador
+            // NSIS o Inno Setup (TeraBox instalado para el usuario y publicado «para el equipo»), winget no
+            // lo actualiza nunca, pero el instalador oficial sí: se usa ése, verificado con su SHA-256.
+            if (Usable(r, ctx) && IsNotApplicable(code))
+            {
+                ctx.Report(c.Name + ": winget no tiene un instalador aplicable; se revisa su manifiesto oficial…");
+                string output = r.Out + "\n" + r.Err;
+                uint failed = code;
+                DirectAttempt d = TryDirect(ctx, c, changed, delegate { return WingetDirect.TryInstall(ctx, c, w, output, failed, Interactive, changed); });
+                if (d.Handled) { changed(c); return; }
+                directNote = d.NotApplicable;
+                Log.Info(c.Name + ": sin instalador aplicable: " + directNote);
+            }
+
+            // Sin vía directa, los cortes de red se reintentan con winget.
+            while (attempts < MaxAttempts && r.Started && !r.TimedOut && !r.Aborted && IsTransientNetwork(unchecked((uint)r.ExitCode)) && !ctx.CancelRequested)
+            {
+                attempts++;
+                ctx.Report("winget no pudo descargar " + c.Name + " (" + Describe(unchecked((uint)r.ExitCode)) + "); reintento " + attempts + " de " + MaxAttempts + " en 10 segundos…");
+                c.Result = "Reintentando la descarga (" + attempts + " de " + MaxAttempts + ")";
+                changed(c);
+                for (int s = 0; s < 10 && !ctx.CancelRequested; s++) System.Threading.Thread.Sleep(1000);
+                if (ctx.CancelRequested) break;
+                r = RunUpgrade(args, last, guard);
+            }
+            // 2.0.48 (diagnóstico del 28/11/2026, 19:52): después del SDK de .NET (que termina de instalar en segundo plano),
+            // GameInput y los dos Visual C++ fallaron con «hay otra instalación en curso» (1618) y en la búsqueda siguiente se
+            // instalaron sin problema. Se espera a que Windows Installer quede libre (hasta 10 minutos) y se repite una vez.
+            if (Usable(r, ctx) && IsInstallInProgress(unchecked((uint)r.ExitCode), r.Out + " " + r.Err))
+            {
+                ctx.Report(c.Name + ": hay otra instalación de Windows Installer en curso; se espera a que termine y se reintenta…");
+                InstallerSupport.Progress(c, changed, "Esperando que termine otra instalación en curso…");
+                // 2.0.57: con varias instalaciones a la vez, el reintento toma el turno de Windows Installer: ninguna otra de las que
+                // usan Windows Installer arranca mientras tanto (si no, podía volver a chocar con la siguiente).
+                lock (windowsInstallerTurn)
+                {
+                    bool free = MsiBusy.WaitUntilFree(ctx, MsiBusy.MaxWaitMs);
+                    Log.Info(c.Name + ": " + (free ? "Windows Installer quedó libre" : "Windows Installer sigue ocupado después de " + MsiBusy.MaxWaitMs / 60000 + " minutos") + "; se reintenta");
+                    if (!ctx.CancelRequested)
+                    {
+                        attempts++;
+                        r = RunUpgrade(args, last, guard);
+                        code = unchecked((uint)r.ExitCode);
+                    }
+                }
+            }
+
+            // 2.0.48: el MSI pide «ALLUSERS=1» porque la copia instalada es para todos los usuarios (GridCraft, PdfCraft, WordCraft):
+            // se repite pidiéndoselo (winget lo agrega a los argumentos del instalador). Sólo si lo instalado es para el equipo.
+            if (Usable(r, ctx) && !store && unchecked((uint)r.ExitCode) == 0x8A150049 && (prog == null || !"Usuario".Equals(prog.Scope, StringComparison.OrdinalIgnoreCase)) &&
+                args.IndexOf("--custom", StringComparison.Ordinal) < 0 && MsiLogAnalyzer.AsksForAllUsers(r.Out + "\n" + r.Err))
+            {
+                ctx.Report(c.Name + ": está instalado para todos los usuarios y su instalador pide ALLUSERS=1; se actualiza para todos…");
+                InstallerSupport.Progress(c, changed, "Actualizando para todos los usuarios (ALLUSERS=1)…");
+                Log.Info(c.Name + ": el registro del instalador pide ALLUSERS=1 (instalado para todos los usuarios); se repite con --custom ALLUSERS=1");
+                args = args + " --custom " + ProcessRunner.QuoteArg("ALLUSERS=1");
+                attempts++;
+                r = RunUpgrade(args, last, guard);
+                code = unchecked((uint)r.ExitCode);
+            }
+
+            string lastLine;
+            lock (last) lastLine = last.ToString();
+            // El instalador falló: la causa real está en el registro de Windows Installer que dejó winget.
+            string diagnosis = "";
+            if (r.Started && !r.TimedOut && !r.Aborted && r.ExitCode != 0 && InstallerExitCode(r.Out + " " + r.Err) != null)
+                diagnosis = MsiLogAnalyzer.ExplainFromWingetOutput(r.Out + "\n" + r.Err);
+            ApplyResult(c, r, lastLine, attempts, directNote, Interactive, diagnosis, openNames);
+            if (c.Status == UpdateStatus.Fallida && !ctx.IsAdmin && !store && NeedsAdminHint(prog, code, r.Out + " " + r.Err))
+                c.Result = c.Result.TrimEnd('.') + ". " + NotAdminHint;
+            // winget se actualizó a sí mismo: su carpeta cambió.
+            if (IsWingetItself(w.Id) && r.Started && RunForTests == null) RefreshExe("se actualizó App Installer");
+            if ((c.Status == UpdateStatus.Instalada || c.Status == UpdateStatus.RequiereReinicio) && !store)
+                ConfirmInstalled(ctx, c, w, before, c.AvailableVersion, pinned, prog, openNames, filesBefore);
+            changed(c);
         }
 
         /// <summary>
@@ -374,7 +385,8 @@ namespace Actualizador.Updates
         /// SHA-256 y firma se verifican igual); si no, la fila dice por qué no se abrió.
         /// </summary>
         /// <summary>2.0.44: mientras <see cref="TryDirect"/> repite una vía con la ventana sólo por el instalador nuevo.</summary>
-        bool windowForInstallerOnly;
+        /// 2.0.57: por hilo (con instalaciones a la vez, cada una tiene el suyo).
+        [ThreadStatic] static bool windowForInstallerOnly;
 
         DirectAttempt TryDirect(UpdateContext ctx, UpdateCandidate c, Action<UpdateCandidate> changed, Func<DirectAttempt> attempt)
         {

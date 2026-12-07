@@ -20,8 +20,17 @@ namespace Actualizador.Updates
         string exe;
         string version;
 
-        /// <summary>Muestra las ventanas del instalador en vez de instalar en silencio.</summary>
-        public bool Interactive;
+        /// <summary>
+        /// Muestra las ventanas del instalador en vez de instalar en silencio. 2.0.57: con instalaciones a la vez, cada hilo que instala
+        /// tiene su propio valor (una que abre la ventana de su instalador no se la abre a las demás); fuera de ellos, vale para todos.
+        /// </summary>
+        public bool Interactive
+        {
+            get { bool? aqui = interactiveHere.Value; return aqui.HasValue ? aqui.Value : interactiveAll; }
+            set { if (interactiveHere.Value.HasValue) interactiveHere.Value = value; else interactiveAll = value; }
+        }
+        bool interactiveAll;
+        readonly System.Threading.ThreadLocal<bool?> interactiveHere = new System.Threading.ThreadLocal<bool?>();
 
         /// <summary>2.0.40: sin nadie frente a la pantalla (consola, revisión programada): un instalador sin modo silencioso no se abre.</summary>
         public bool Unattended;

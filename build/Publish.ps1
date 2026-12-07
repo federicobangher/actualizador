@@ -70,6 +70,8 @@ foreach ($p in @('Actualizador.App', 'Actualizador.Cli', 'Actualizador.Aviso')) 
 }
 Copy-Item -LiteralPath (Join-Path $raiz 'deploy\politica.ejemplo.json') -Destination $Salida -Force
 Copy-Item -LiteralPath (Join-Path $raiz 'deploy\Uninstall-Actualizador.ps1') -Destination $Salida -Force
+# 2.0.57: sin lo que no usa (de 148 a 74 MB). Antes de firmar: la firma va sobre los archivos que quedan. Sólo la autónoma trae .NET adentro.
+if ($Modo -eq 'Autonomo') { Invoke-Recorte -Raiz $raiz -Carpeta $Salida }
 
 if ($CertificadoHuella -or $Pfx) {
     $firmar = Join-Path $PSScriptRoot 'Sign.ps1'

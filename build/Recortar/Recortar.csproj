@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Recortar (2.0.57, pedido del usuario: «que pese menos… optimizalo lo más que se pueda»): herramienta de la compilación, no se
+    entrega. Después de publicar, quita de la carpeta (Publish.ps1) y del .exe de la portable (EmpaquetarPortable.ps1) lo que
+    Actualizador nunca carga: WPF (es WinForms), lo de depuración y los ensamblados de .NET que ningún ensamblado del programa referencia
+    (se calcula en cada compilación). Ajusta los .deps.json, rearma la portable sin comprimir y al final controla que no falte nada.
+    Usa el empaquetador de .NET que trae el SDK (Microsoft.NET.HostModel), el mismo que arma los .exe de un solo archivo.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Recortar</AssemblyName>
+    <RootNamespace>Recortar</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Microsoft.NET.HostModel">
+      <HintPath>$(MSBuildExtensionsPath)Microsoft.NET.HostModel.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

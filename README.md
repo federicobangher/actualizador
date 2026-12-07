@@ -66,7 +66,7 @@ Con el código fuente, `Instalar.cmd` en un equipo sin el SDK baja esa misma ver
 ```
 powershell -ExecutionPolicy Bypass -File build\Build.ps1         # compila y corre las pruebas
 powershell -ExecutionPolicy Bypass -File build\Publish.ps1       # publish\Actualizador (con .NET adentro)
-powershell -ExecutionPolicy Bypass -File build\Empaquetar.ps1    # dist\Actualizador-2.0.56.7z para los equipos (.zip sin 7-Zip)
+powershell -ExecutionPolicy Bypass -File build\Empaquetar.ps1    # dist\Actualizador-2.0.57.7z para los equipos (.zip sin 7-Zip)
 Instalar.cmd                                                     # publica (si hace falta) e instala en este equipo
 Instalar.cmd /quitar                                             # desinstala (también: Configuración › Aplicaciones, o Más › Desinstalar)
 Publicar.cmd                                                     # publica esta versión en GitHub: los equipos se actualizan solos
@@ -90,13 +90,15 @@ Firma de código con un certificado comercial (Authenticode): `build\Publish.ps1
 Además de la que se instala, una que **no se instala**: para llevar en un pendrive y usar equipo por equipo.
 
 ```
-Portable.cmd                                                     # dist\Actualizador-2.0.56-portable.7z (o .zip sin 7-Zip)
+Portable.cmd                                                     # dist\Actualizador-2.0.57-portable.7z (o .zip sin 7-Zip)
 powershell -ExecutionPolicy Bypass -File build\EmpaquetarPortable.ps1 -CertificadoHuella <huella>   # firmada
 ```
 
 - `Actualizador.exe` (la ventana), **un solo archivo con .NET 8 adentro**: el equipo no necesita nada instalado. Lo que la hace
   portable es el archivo `Actualizador.portable` que va al lado. Desde la 2.0.39, para que pese lo menos posible, no trae la consola
-  (`Actualizador.Cli.exe`, está en la instalada) ni las bibliotecas nativas de WPF (`*_cor3.dll`): unos 63 MB en lugar de 106.
+  (`Actualizador.Cli.exe`, está en la instalada) ni las bibliotecas nativas de WPF (`*_cor3.dll`): unos 63 MB en lugar de 106. Desde
+  la 2.0.57 (`build\Recortar`) tampoco lleva lo que el programa nunca carga (WPF, depuración, ensamblados de .NET que no referencia) y va
+  sin comprimir por dentro, para que arranque sin descomprimir nada en memoria: 74 MB en el disco; su `.7z` pesa unos 25 MB.
 - Guarda todo en la carpeta `Datos` de al lado: las opciones del técnico en `Datos\` y lo de cada equipo (historial,
   ignoradas, registros, diagnósticos) en `Datos\equipos\NOMBRE-DEL-EQUIPO\`. Si ahí no se puede escribir (CD, pendrive
   protegido), usa `%LOCALAPPDATA%\Actualizador` como la instalada.

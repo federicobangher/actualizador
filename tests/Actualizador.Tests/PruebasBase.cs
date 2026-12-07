@@ -472,6 +472,13 @@ namespace Actualizador.Tests
             Run("app de la Store que también figura como programa (Photos)", TestAppDeLaStoreComoPrograma2056);
             Run("componente con su programa (Mozilla Maintenance Service con Firefox)", TestComponenteConSuPrograma2056);
             Run("versión 2.0.56", TestVersion2056);
+            // --- 2.0.57 (Pruebas2057.cs)
+            Run("la instalada y la portable sin lo que no usan (WPF, depuración, .NET sin referenciar)", TestRecorte2057);
+            Run("winget de a 4: qué va junto, qué de a una (Windows Installer) y qué solo al final", TestCarriles2057);
+            Run("winget de a 4: el reparto (máximo, Windows Installer de a una, complemento después)", TestReparto2057);
+            Run("winget de a 4: una tanda simulada", TestInstalaDeACuatro2057);
+            Run("winget de a 4: los instaladores se bajan de a 4 por adelantado", TestDescargasDeACuatro2057);
+            Run("versión 2.0.57", TestVersion2057);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

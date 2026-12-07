@@ -50,15 +50,18 @@ if (Test-Path -LiteralPath $armado) { Remove-Item -LiteralPath $armado -Recurse 
 New-Item -ItemType Directory -Path $armado -Force | Out-Null
 foreach ($p in @('Actualizador.App')) {
     $csproj = Join-Path $raiz "src\$p\$p.csproj"
-    # Un solo .exe, con .NET adentro (comprimido). Las bibliotecas nativas que hubiera quedan al lado y NO se extraen a %TEMP%:
+    # Un solo .exe, con .NET adentro (sin comprimir desde la 2.0.57). Las bibliotecas nativas que hubiera quedan al lado y NO se extraen a %TEMP%:
     # el programa corre como administrador y la carpeta temporal la puede escribir el usuario. QuitarNativosWpf: ver el .csproj.
     Invoke-DotNet @('publish', $csproj, '-c', 'Release', '-f', 'net8.0-windows', '-r', 'win-x64', '--self-contained:true', '-o', $armado, '-nologo',
-                    '-p:PublishSingleFile=true', '-p:EnableCompressionInSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=false',
+                    '-p:PublishSingleFile=true', '-p:EnableCompressionInSingleFile=false', '-p:IncludeNativeLibrariesForSelfExtract=false',
                     '-p:DebugType=embedded', '-p:PublishReadyToRun=false', '-p:QuitarNativosWpf=true')
 }
 foreach ($exe in @('Actualizador.exe', 'fuentes-oficiales.json')) {
     if (-not (Test-Path -LiteralPath (Join-Path $armado $exe))) { throw "Falta $exe en $armado después de publicar." }
 }
+# 2.0.57: el .exe sin lo que no usa (WPF, depuración y lo de .NET que no referencia) y SIN comprimir: arranca sin descomprimir nada en
+# memoria (equipos viejos) y el .7z/.zip de la entrega lo comprime igual. Antes de firmar y de la prueba de arranque de abajo.
+Invoke-Recorte -Raiz $raiz -Portable (Join-Path $armado 'Actualizador.exe')
 $wpf = @(Get-ChildItem -LiteralPath $armado -Filter '*_cor3.dll' -File -ErrorAction SilentlyContinue)
 if ($wpf.Count -gt 0) {
     # No se borran a mano: si quedaron, .NET los tiene anotados y la ventana no arrancaría sin ellos.

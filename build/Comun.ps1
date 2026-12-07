@@ -168,6 +168,25 @@ function Invoke-DotNet([string[]]$Argumentos) {
     if ($LASTEXITCODE -ne 0) { throw "dotnet $($Argumentos[0]) terminó con el código $LASTEXITCODE." }
 }
 
+# 2.0.57 (pedido del usuario: «que pese menos… optimizalo lo más que se pueda»): después de publicar, build\Recortar quita lo que
+# Actualizador nunca carga (WPF, depuración y los ensamblados de .NET que el programa no referencia), ajusta los .deps.json y controla
+# que no falte nada (si falta, frena la entrega). Con -Portable rearma el .exe de un solo archivo sin comprimir: arranca sin
+# descomprimir nada y usa menos memoria en equipos viejos; el .7z/.zip lo comprime igual.
+function Invoke-Recorte {
+    param([Parameter(Mandatory = $true)][string]$Raiz, [string]$Carpeta, [string]$Portable)
+    Write-Paso 'Quitando lo que Actualizador no usa'
+    $bin = Join-Path $Raiz 'obj\recortar'
+    Invoke-DotNet @('build', (Join-Path $Raiz 'build\Recortar\Recortar.csproj'), '-c', 'Release', '-o', $bin, '-nologo', '-v', 'q')
+    $dll = Join-Path $bin 'Recortar.dll'
+    if ($Portable) {
+        Invoke-DotNet @($dll, 'portable', $Portable, $Portable, (Join-Path $Raiz 'obj\recortar-trabajo'))
+        Invoke-DotNet @($dll, 'verificar-portable', $Portable)
+    } else {
+        Invoke-DotNet @($dll, 'carpeta', $Carpeta, 'Actualizador', 'Actualizador.Cli', 'Actualizador.Aviso')
+        Invoke-DotNet @($dll, 'verificar-carpeta', $Carpeta)
+    }
+}
+
 function Invoke-Pruebas([string]$Raiz, [string]$Configuracion) {
     Write-Paso 'Corriendo las pruebas'
     $proyecto = Join-Path $Raiz 'tests\Actualizador.Tests\Actualizador.Tests.csproj'
