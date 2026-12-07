@@ -476,9 +476,11 @@ namespace Actualizador.Tests
             Run("la instalada y la portable sin lo que no usan (WPF, depuración, .NET sin referenciar)", TestRecorte2057);
             Run("winget de a 4: qué va junto, qué de a una (Windows Installer) y qué solo al final", TestCarriles2057);
             Run("winget de a 4: el reparto (máximo, Windows Installer de a una, complemento después)", TestReparto2057);
-            Run("winget de a 4: una tanda simulada", TestInstalaDeACuatro2057);
-            Run("winget de a 4: los instaladores se bajan de a 4 por adelantado", TestDescargasDeACuatro2057);
+            Run("winget de a varios (sólo con ACTUALIZADOR_INSTALACIONES_A_LA_VEZ): una tanda simulada", TestInstalaDeACuatro2057);
+            Run("winget: se instala de a uno y los instaladores se bajan de a 4 por adelantado (2.0.58)", TestDescargasDeACuatro2057);
             Run("versión 2.0.57", TestVersion2057);
+            // --- 2.0.58: se instala de a uno, se baja de a 4 (Pruebas2057.cs)
+            Run("versión 2.0.58", TestVersion2058);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

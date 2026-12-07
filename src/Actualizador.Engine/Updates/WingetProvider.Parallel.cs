@@ -23,7 +23,7 @@ namespace Actualizador.Updates
 
     public sealed partial class WingetProvider
     {
-        /// <summary>Instalaciones a la vez en un equipo común.</summary>
+        /// <summary>Instalaciones a la vez, como mucho (sólo con ACTUALIZADOR_INSTALACIONES_A_LA_VEZ; ver <see cref="InstallsAtOnce"/>).</summary>
         public const int InstallsAtOnceNormal = 4;
 
         /// <summary>En modo liviano (4 procesadores o menos, o menos de 6 GB): menos, para que el equipo se pueda seguir usando.</summary>
@@ -35,12 +35,30 @@ namespace Actualizador.Updates
         /// <summary>El turno de Windows Installer: lo tiene la instalación MSI en curso, o el reintento de una que chocó con otra (1618).</summary>
         readonly object windowsInstallerTurn = new object();
 
-        /// <summary>De a cuántas se instala. De a una si se pidió ver la ventana de cada instalador (hay que completarlas una por una).</summary>
+        /// <summary>
+        /// De a cuántas se instala. 2.0.58 (usuario, 07/12/2026: «no funciona bien el tema de instalar varios a la vez, da error… o podés
+        /// hacer que descargue de a 4 y que sólo instale de a 1»): de a UNA, como hasta la 2.0.56. Lo que acelera es bajar de a 4 por
+        /// adelantado (<see cref="DownloadsAtOnce"/>): cuando le toca a cada programa, su instalador ya está bajado. Instalar varios
+        /// juntos queda sólo para probar, con la variable de entorno ACTUALIZADOR_INSTALACIONES_A_LA_VEZ (2 a 4).
+        /// </summary>
         internal int InstallsAtOnce(bool interactive)
         {
             if (InstallsAtOnceForTests > 0) return InstallsAtOnceForTests;
             if (RunForTests != null || interactive) return 1;
-            return Performance.Light ? InstallsAtOnceLight : InstallsAtOnceNormal;
+            return ForcedInstallsAtOnce(SafeEnv("ACTUALIZADOR_INSTALACIONES_A_LA_VEZ"));
+        }
+
+        /// <summary>La variable de entorno, sólo de 1 a <see cref="InstallsAtOnceNormal"/>; cualquier otra cosa: de a una.</summary>
+        public static int ForcedInstallsAtOnce(string value)
+        {
+            int n;
+            if (!int.TryParse((value ?? "").Trim(), out n) || n < 1) return 1;
+            return Math.Min(n, InstallsAtOnceNormal);
+        }
+
+        static string SafeEnv(string name)
+        {
+            try { return Environment.GetEnvironmentVariable(name); } catch { return null; }
         }
 
         /// <summary>¿Usa Windows Installer? En la duda, sí (va de a uno: más lento, nunca choca).</summary>

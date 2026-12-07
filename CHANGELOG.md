@@ -1,5 +1,19 @@
 # Cambios
 
+## 2.0.58
+
+Pedido del usuario (07/12/2026, con la 2.0.57): «no funciona bien el tema de instalar varios a la vez, da error… o podés hacer que
+descargue de a 4 y que sólo instale de a 1, o fijate qué combinación puede ser para que sea más rápido el proceso».
+
+- **Se instala de a uno otra vez**, como hasta la 2.0.56. Varios instaladores juntos chocan entre sí aunque no sean de Windows Installer
+  (comparten servicios, carpetas o reinicios del Explorador), y un error obliga a repetir: termina siendo más lento.
+- **Lo que sí va de a 4 son las descargas** (de a 2 en modo liviano), hasta 8 programas adelante (4 en modo liviano). La 2.0.56 bajaba de
+  a 2 y hasta 3 adelante: con eso, cuando le tocaba a un programa muchas veces su instalador todavía no estaba. Ahora, mientras se
+  instala uno, ya se están bajando los que siguen, y winget instala sin esperar la descarga. Es la combinación más rápida sin errores:
+  en una tanda grande el tiempo se iba sobre todo en bajar.
+- Instalar varios a la vez queda sólo para probar: con la variable de entorno `ACTUALIZADOR_INSTALACIONES_A_LA_VEZ` (2 a 4) se usa el
+  reparto de la 2.0.57. Sin ella, de a uno.
+
 ## 2.0.57
 
 ### De a 4 a la vez

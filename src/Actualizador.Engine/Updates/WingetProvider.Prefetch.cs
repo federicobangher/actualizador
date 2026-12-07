@@ -15,8 +15,8 @@ namespace Actualizador.Updates
     /// Descarga anticipada de los instaladores de winget. Antes cada programa se bajaba recién en su turno: con 40 actualizaciones,
     /// la tanda era descargar, instalar, descargar, instalar… y la red quedaba quieta mientras se instalaba (y el disco, mientras se
     /// bajaba). Ahora, mientras se instala uno, se bajan los siguientes (2 a la vez; 1 en modo liviano; como mucho
-    /// <see cref="Lookahead"/> adelante, para no llenar el disco; 2.0.57: instalando de a 4, se bajan de a 4 —2 en modo liviano— y hasta
-    /// 7 adelante) con «winget download» de la MISMA versión que se va a instalar.
+    /// <see cref="Lookahead"/> adelante, para no llenar el disco; 2.0.58: de a 4 —2 en modo liviano— y hasta 8 adelante —4—, mientras se
+    /// instala de a uno) con «winget download» de la MISMA versión que se va a instalar.
     ///
     /// Cada archivo bajado se deja donde winget busca, antes de descargar, una descarga anterior del mismo instalador:
     /// %TEMP%\WinGet\&lt;Id&gt;.&lt;Versión&gt;\&lt;SHA-256&gt;. winget calcula el SHA-256 de ese archivo y lo compara con el de su catálogo; sólo
@@ -32,7 +32,7 @@ namespace Actualizador.Updates
         /// <summary>Cuántos programas adelante del que se instala se bajan, como mucho (2.0.57: más uno por cada instalación a la vez).</summary>
         public const int Lookahead = 3;
 
-        /// <summary>2.0.57: descargas a la vez cuando se instala de a varias: 4 (2 en modo liviano).</summary>
+        /// <summary>2.0.58: descargas anticipadas a la vez: 4 (2 en modo liviano), se instale de a una o de a varias.</summary>
         public static int DownloadsAtOnce(bool light) { return light ? 2 : 4; }
 
         /// <summary>Sólo para las pruebas: reemplaza «winget download» (recibe los argumentos y la carpeta; devuelve el resultado).</summary>
@@ -192,8 +192,10 @@ namespace Actualizador.Updates
                 }
                 int eligible = p.items.FindAll(delegate(Item i) { return i.State == State.Queued; }).Count;
                 if (eligible < 2) return null;   // con uno solo no hay nada que adelantar
-                int n = installsAtOnce > 1 ? DownloadsAtOnce(Performance.Light) : (Performance.Light ? 1 : 2);
-                if (installsAtOnce > 1) p.window = Lookahead + installsAtOnce;
+                // 2.0.58: siempre de a 4 (2 en modo liviano) y hasta 8 adelante (4): mientras se instala uno, ya se están bajando los
+                // que siguen, y cuando les toca, su instalador está listo.
+                int n = DownloadsAtOnce(Performance.Light);
+                p.window = Math.Max(Lookahead, 2 * n) + Math.Max(0, installsAtOnce - 1);
                 Log.Info("winget: descarga anticipada de " + eligible + " instaladores (" + n + " a la vez, hasta " + p.window + " adelante)");
                 for (int i = 0; i < n; i++)
                 {

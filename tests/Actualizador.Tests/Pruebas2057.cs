@@ -47,8 +47,12 @@ namespace Actualizador.Tests
             bool light = Performance.Light;
             try
             {
-                Performance.Light = false; Eq(4, new WingetProvider().InstallsAtOnce(false), "equipo común: de a 4");
-                Performance.Light = true; Eq(2, new WingetProvider().InstallsAtOnce(false), "modo liviano: de a 2");
+                // 2.0.58: se instala de a uno (de a varios daba errores); lo que va de a 4 son las descargas.
+                Performance.Light = false; Eq(1, new WingetProvider().InstallsAtOnce(false), "2.0.58: se instala de a uno");
+                Eq(1, WingetProvider.ForcedInstallsAtOnce(null), "sin la variable: de a uno");
+                Eq(3, WingetProvider.ForcedInstallsAtOnce("3"), "ACTUALIZADOR_INSTALACIONES_A_LA_VEZ=3");
+                Eq(4, WingetProvider.ForcedInstallsAtOnce("9"), "como mucho 4");
+                Eq(1, WingetProvider.ForcedInstallsAtOnce("x"), "basura: de a uno");
                 Eq(4, WingetProvider.DownloadsAtOnce(false), "descargas: de a 4");
                 Eq(2, WingetProvider.DownloadsAtOnce(true), "descargas en modo liviano: de a 2");
             }
@@ -130,7 +134,7 @@ namespace Actualizador.Tests
             finally { WingetProvider.RegistryVersionForTests = oldReg; WingetProvider.PrefetchEnabled = oldPrefetch; }
         }
 
-        /// <summary>Instalando de a 4, los instaladores se bajan de a 4 por adelantado; nada queda en la carpeta de winget.</summary>
+        /// <summary>2.0.58: se instala de a uno y los instaladores se bajan de a 4 por adelantado; nada queda en la carpeta de winget.</summary>
         static void TestDescargasDeACuatro2057()
         {
             string temp = Path.Combine(Path.GetTempPath(), "act2057-wg-" + Guid.NewGuid().ToString("N"));
@@ -145,7 +149,7 @@ namespace Actualizador.Tests
                 int bajando = 0, maxBajando = 0, usadas = 0;
                 var wp = new WingetProvider();
                 wp.SimulateVersion("1.29.380");
-                wp.InstallsAtOnceForTests = 4;
+                int instalando = 0, maxInstalando = 0;
                 wp.DownloadForTests = delegate(string args, string folder)
                 {
                     int b = Interlocked.Increment(ref bajando);
@@ -162,7 +166,10 @@ namespace Actualizador.Tests
                     string id = args.Substring(args.IndexOf("--id \"") + 6); id = id.Substring(0, id.IndexOf('"'));
                     string dir = Directory.Exists(temp) ? Array.Find(Directory.GetDirectories(temp), delegate(string d) { return Path.GetFileName(d).StartsWith(id + "."); }) : null;
                     string[] files = dir != null ? Directory.GetFiles(dir) : new string[0];
+                    int ins = Interlocked.Increment(ref instalando);
+                    lock (wp) if (ins > maxInstalando) maxInstalando = ins;
                     Thread.Sleep(150);
+                    Interlocked.Decrement(ref instalando);
                     if (files.Length == 1) { Interlocked.Increment(ref usadas); File.Delete(files[0]); return Salida(0, "Se encontró " + id + " [" + id + "] Versión 2.0\r\nInstalado correctamente"); }
                     return Salida(0, "Se encontró " + id + " [" + id + "] Versión 2.0\r\nDescargando https://ejemplo.com/" + id + ".exe\r\nInstalado correctamente");
                 };
@@ -172,7 +179,8 @@ namespace Actualizador.Tests
                 wp.Install(ContextoSimulado(true, programas.ToArray()), filas, delegate(UpdateCandidate x) { });
                 Check(filas.TrueForAll(delegate(UpdateCandidate x) { return x.Status == UpdateStatus.Instalada; }), "todas actualizadas");
                 Check(maxBajando >= 2 && maxBajando <= 4, "se bajan de a 4 (como mucho " + maxBajando + " juntas)");
-                Check(usadas >= 4, "winget usó lo bajado por adelantado en " + usadas + " de 12");
+                Check(usadas >= 8, "winget usó lo bajado por adelantado en " + usadas + " de 12");
+                Eq(1, maxInstalando, "se instala de a uno");
                 Check(!Directory.Exists(temp) || Directory.GetFiles(temp, "*", SearchOption.AllDirectories).Length == 0, "al terminar no queda nada bajado");
             }
             finally
@@ -187,6 +195,11 @@ namespace Actualizador.Tests
         static void TestVersion2057()
         {
             Check(VersionUtil.Compare(AppInfo.Version, "2.0.57") >= 0, "Actualizador 2.0.57 o posterior: " + AppInfo.Version);
+        }
+
+        static void TestVersion2058()
+        {
+            Check(VersionUtil.Compare(AppInfo.Version, "2.0.58") >= 0, "Actualizador 2.0.58 o posterior: " + AppInfo.Version);
         }
 
         /// <summary>La instalada y la portable se publican sin lo que Actualizador no carga, y se controla que no falte nada.</summary>
