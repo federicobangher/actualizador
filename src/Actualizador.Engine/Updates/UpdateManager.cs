@@ -974,6 +974,7 @@ namespace Actualizador.Updates
             // 2.0.18: lo que iba a abrir su página se intenta instalar antes: se vuelve a buscar su instalador ahora (en la búsqueda pudo
             // faltar tiempo, o el servidor no contestar).
             RetrySitePages(ctx, queue, policy, changed);
+            RetryGitHubReleases(ctx, queue, policy, changed);
             // La versión de ANTES, para el historial: los proveedores la cambian al confirmar la instalación.
             var before = new Dictionary<UpdateCandidate, string>();
             foreach (var c in queue) before[c] = c.InstalledVersion;
@@ -1182,6 +1183,27 @@ namespace Actualizador.Updates
                 }
                 c.ProviderName = pn; c.Source = src; c.Detail = det; c.Identifier = id; c.InfoUrl = info; c.AvailableVersion = av; c.ProviderTag = tag;
                 c.Installable = inst; c.Recommended = rec; c.Status = st;
+            }
+        }
+
+        /// <summary>
+        /// 2.0.59 (diagnóstico del 08/12/2026, Telegram 7.5.2): una fila que GitHub publicó sin un instalador claro (el proyecto todavía no había
+        /// subido los archivos) vuelve a consultar GitHub al actualizar. Si el instalador ya está, se instala verificado como cualquier otra
+        /// del fabricante; si no, se abre su página como antes.
+        /// </summary>
+        void RetryGitHubReleases(UpdateContext ctx, List<UpdateCandidate> queue, Policy policy, Action<UpdateCandidate> changed)
+        {
+            if (!policy.IsSourceAllowed(ReleaseCrossCheck.PolicySource) || !policy.IsSourceAllowed(VendorProvider.ProviderId)) return;
+            if (!ready.ContainsKey(VendorProvider.ProviderId)) return;
+            foreach (var c in queue)
+            {
+                if (ctx.CancelRequested) return;
+                if (c.ProviderName != SiteProvider.ProviderId || !(c.ProviderTag is ReleaseCrossCheck.LateRelease)) continue;
+                ctx.Report("Buscando de nuevo el instalador de " + c.Name + " " + c.AvailableVersion + " en GitHub…");
+                InstallerSupport.Progress(c, changed, "Buscando su instalador en GitHub…");
+                try { ReleaseCrossCheck.RetryAtInstall(ctx, c); }
+                catch (OperationCanceledByUserException) { return; }
+                catch (Exception ex) { Log.Warn("Instalador de " + c.Name + " en GitHub: " + Http.Describe(ex)); }
             }
         }
 

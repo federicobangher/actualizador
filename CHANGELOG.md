@@ -1,5 +1,49 @@
 # Cambios
 
+## 2.0.59
+
+Diagnósticos del usuario (08/12/2026 18:10 y 18:19, con la 2.0.58): «algunos da error y otros abre la página para descargar».
+
+### Lo que abría la página
+
+- **Telegram Desktop 7.5.2 (GitHub) se instala desde acá.** winget seguía en la 7.5.1 y el proyecto ya publicaba la 7.5.2, pero
+  Actualizador había guardado (6 horas) la lista de versiones de cuando la 7.5.2 recién salía, todavía sin sus archivos: «no hay un
+  instalador claro para x64» y se abría desktop.telegram.org. Ahora:
+  - una versión guardada que no tiene su instalador se vuelve a consultar en GitHub en la misma búsqueda (y se borra lo guardado de
+    hasta 30 minutos para esa consulta);
+  - si en la búsqueda todavía no estaba, **al tocar «Actualizar» se vuelve a buscar el instalador en GitHub** y, si ya está, se instala
+    verificado como cualquier otro (SHA-256 que publica GitHub y la misma firma que el Telegram instalado). Sólo si sigue sin estar se
+    abre la página, como antes. Esas filas ya se marcan con lo demás;
+  - los nombres nuevos de Telegram («td-setup-win-x64-7.5.2.exe», «td-setup-win-arm-7.5.2.exe») se reconocen bien: «arm» solo, entre
+    separadores, es ARM. Antes contaba como «sin arquitectura» y en una PC x64 se podía llegar a elegir el instalador de ARM.
+  - Lo mismo para los programas del catálogo que se leen de GitHub (Cura, Mullvad Browser): si la versión leída no trae su instalador,
+    se vuelve a consultar una vez.
+- **UltiMaker Cura se actualiza solo.** Cura instala cada versión en su propia carpeta («UltiMaker Cura 5.14.1» al lado de la 5.14.0) y
+  por eso sólo se comparaba y se abría ultimaker.com. Ahora se baja su instalador oficial de github.com/Ultimaker/Cura (el .exe, o el
+  .msi si se instaló con Windows Installer), se instala sólo si coincide el SHA-256 de GitHub y tiene la misma firma que el Cura
+  instalado, y **confirmada la versión nueva se desinstala en silencio la vieja** con su propio desinstalador: queda una sola, como si se
+  hubiera actualizado encima. La configuración, los perfiles y los complementos están en el perfil del usuario y la versión nueva los
+  importa al abrirse. Si no se pudiera bajar o verificar el instalador, se abre su página como antes.
+
+### Lo que daba error
+
+- **balenaEtcher 2.1.9 → 2.1.12 decía «los archivos siguen en la 2.1.9» y se había instalado bien.** La 2.1.12 se registra como «Etcher»,
+  en otra carpeta, y deja la entrada vieja «balenaEtcher» (con su carpeta «app-2.1.9»): Actualizador miraba los archivos de la vieja.
+  Ahora, si la versión nueva quedó en una entrada NUEVA (creada por el instalador que se acaba de ejecutar) del mismo producto y del
+  mismo editor, la actualización es correcta, se miran los archivos de esa entrada, y la copia vieja se desinstala en silencio (las
+  apps de Electron con Squirrel, como Etcher: «Update.exe --uninstall -s», como el usuario si es sólo del usuario). Nunca se toca
+  una copia que ya estaba antes al lado (otra arquitectura, otra serie, las versiones de Windows App Runtime). Si no se puede
+  desinstalar, la fila dice que quedó y por qué.
+- **Windows Update con 0x800F081F (KB5135566) se repara solo.** Antes la fila pedía ejecutar «DISM /Online /Cleanup-Image
+  /RestoreHealth» a mano. Ahora, si una actualización falla porque faltan o están dañados archivos de componentes de Windows
+  (0x800F081F, 0x800F0831, 0x80073712, 0x800F0984, 0x800F0986), al terminar la tanda Actualizador ejecuta esa reparación (muestra el
+  avance; puede tardar de 10 a 30 minutos) y **vuelve a instalar lo que había fallado**. Una sola vez por tanda. Si DISM no puede (sin
+  conexión con Windows Update) o vuelve a fallar, la fila lo dice y qué sigue (reiniciar; si se repite, «sfc /scannow»).
+
+Pruebas nuevas (Pruebas2059.cs): los instaladores de Telegram 7.5.2 con los nombres y SHA-256 reales, la lista guardada sin
+instalador, el reintento al actualizar, la copia que queda al lado (cuál es, cuál no y cómo se desinstala), Etcher con winget, Cura de
+punta a punta y la reparación de Windows Update.
+
 ## 2.0.58
 
 Pedido del usuario (07/12/2026, con la 2.0.57): «no funciona bien el tema de instalar varios a la vez, da error… o podés hacer que

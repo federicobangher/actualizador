@@ -31,7 +31,9 @@ namespace Actualizador.Tests
         static void TestCuraFabricante205()
         {
             var check = VendorCatalog.Find("ultimaker-cura");
-            Check(check != null && check.Feed == VendorFeed.GitHubRelease && check.Install == VendorInstall.None && check.SideBySide, "Cura en el catálogo de fabricantes (GitHub, sólo compara)");
+            // 2.0.59: se instala desde acá (instalador oficial de GitHub, mismo firmante que lo instalado) y se desinstala la vieja.
+            Check(check != null && check.Feed == VendorFeed.GitHubRelease && check.Install == VendorInstall.SignedInstaller && check.SideBySide &&
+                  check.SignerFromInstalled && check.NameHasVersion, "Cura en el catálogo de fabricantes (GitHub; se instala y se quita la vieja)");
             foreach (string n in new[] { "UltiMaker Cura 5.13.0", "Ultimaker Cura 4.13.1", "UltiMaker Cura", "UltiMaker Cura 5.14.0-beta.1" })
                 Check(check.Applies(Vc(n, "5.0", "x64")), "reconoce «" + n + "»");
             Check(!check.Applies(Vc("UltiMaker Cura Connect Plugin", "1.0", "x64")), "no otro producto");
@@ -54,7 +56,8 @@ namespace Actualizador.Tests
                 Check(row != null && row.Status == UpdateStatus.Disponible && row.AvailableVersion == "5.13.0", "Cura 5.12.1: disponible la 5.13.0 (" + (row != null ? row.Status + " " + row.Detail : "sin fila") + ")");
                 if (row != null)
                 {
-                    Check(!row.Installable && row.Detail.Contains("desinstalá la vieja"), "no se instala encima: dice cómo");
+                    // Sin instalador en la versión publicada (la lista de archivos está vacía): como antes, abre su página.
+                    Check(!row.Installable && row.Detail.Contains("desinstalá la vieja"), "sin instalador publicado: dice cómo");
                     var todas = new List<UpdateCandidate> { row };
                     Eq(1, UpdateManager.MakeManualActionable(todas), "se puede marcar: abre su página");
                     Check(row.InfoUrl.StartsWith("https://ultimaker.com/"), "la de UltiMaker");

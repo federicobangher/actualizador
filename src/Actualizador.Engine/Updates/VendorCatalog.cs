@@ -105,6 +105,11 @@ namespace Actualizador.Updates
         public string SilentArgs;     // interruptores del instalador en silencio (null: se detectan por el tipo de instalador)
         public string MachineArgs;    // interruptores extra si el programa está instalado para todo el equipo
         public string[] Signers = new string[0];     // organizaciones aceptadas como firmante del instalador
+        /// <summary>
+        /// 2.0.59: sin firmante fijo, el instalador tiene que estar firmado por el MISMO firmante que el programa instalado (como los programas
+        /// de GitHub): UltiMaker Cura, instalado en «Program Files». Elevado, las carpetas que puede escribir un usuario no sirven de referencia.
+        /// </summary>
+        public bool SignerFromInstalled;
         public bool Recommended = true;              // «Marcar disponibles» la incluye
         public bool OneRowForAll;     // una sola fila para todas las entradas que coinciden (Office)
         /// <summary>Cada versión se instala en su carpeta, al lado de la anterior (Cura): la vieja no se «actualiza» si la nueva ya está.</summary>
@@ -388,9 +393,12 @@ namespace Actualizador.Updates
 
             // UltiMaker Cura (2.0.5): lo publica UltiMaker en su proyecto de GitHub, y su instalador registra cada versión con su
             // propio nombre y carpeta («UltiMaker Cura 5.13.0»), así que winget puede no reconocerlo y el programa quedaba sin
-            // comparar. Se compara siempre con la última estable de github.com/Ultimaker/Cura. No se instala desde acá: la versión
-            // nueva va en otra carpeta y la vieja queda (winget sí la reemplaza; si winget la ofrece, se usa winget). Las betas
-            // que anuncia Cura no son estables: las menciona el contraste con GitHub (ReleaseCrossCheck).
+            // comparar. Se compara siempre con la última estable de github.com/Ultimaker/Cura. Las betas que anuncia Cura no son
+            // estables: las menciona el contraste con GitHub (ReleaseCrossCheck).
+            // 2.0.59 (diagnóstico del 08/12/2026, Cura 5.14.0 → 5.14.1: «abre la página para descargar»): se instala desde acá. El
+            // instalador oficial de GitHub (SHA-256 que publica GitHub y la misma firma que el Cura instalado) instala la versión nueva en
+            // su carpeta y, confirmada, se desinstala en silencio la vieja (VendorProvider.RemoveOldSideBySide): queda una sola, como si
+            // se hubiera actualizado. La configuración y los perfiles están en el perfil del usuario: la versión nueva los importa sola.
             var cura = new VendorCheck();
             cura.Id = "ultimaker-cura";
             cura.Vendor = "UltiMaker (github.com/Ultimaker/Cura)";
@@ -401,11 +409,14 @@ namespace Actualizador.Updates
             cura.Domain = "github.com";
             cura.AlsoDomains = new[] { "githubusercontent.com" };
             cura.Feed = VendorFeed.GitHubRelease;
-            cura.Install = VendorInstall.None;
+            cura.Install = VendorInstall.SignedInstaller;
+            cura.Processes = new[] { "UltiMaker-Cura", "Cura", "CuraEngine" };
             cura.HowToUpdate = "Descargala de ultimaker.com (o desde Cura: Ayuda › Buscar actualizaciones). Cura instala cada versión en su propia carpeta: " +
                                "después de instalar la nueva, desinstalá la vieja desde «Aplicaciones».";
-            cura.Note = "Cura instala cada versión al lado de la anterior.";
+            cura.Note = "Cura instala cada versión en su propia carpeta: confirmada la nueva, se desinstala sola la vieja (la configuración y los perfiles se conservan).";
             cura.SideBySide = true;
+            cura.NameHasVersion = true;
+            cura.SignerFromInstalled = true;
             list.Add(cura);
 
             // Mullvad Browser: lo publica Mullvad en su proyecto de GitHub y lo compila y firma The Tor Project

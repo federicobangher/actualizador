@@ -268,6 +268,21 @@ namespace Actualizador.Updates
             catch (Exception ex) { Log.Info("Consultas guardadas de GitHub: no se pudo guardar (" + ex.Message + ")"); }
         }
 
+        /// <summary>
+        /// 2.0.59: borra lo guardado para esa dirección, para que la próxima consulta vaya a GitHub. Se usa cuando lo guardado es una versión
+        /// recién publicada que todavía no tenía su instalador (Telegram 7.5.2): esperar los 30 minutos dejaba abrir la página.
+        /// </summary>
+        public static void Forget(string url)
+        {
+            if (!Applies(url)) return;
+            try
+            {
+                string f = FileFor(url);
+                if (f != null && System.IO.File.Exists(f) && (System.IO.File.GetAttributes(f) & System.IO.FileAttributes.ReparsePoint) == 0) System.IO.File.Delete(f);
+            }
+            catch (Exception ex) { Log.Info("Consultas guardadas de GitHub: no se pudo borrar (" + ex.Message + ")"); }
+        }
+
         /// <summary>¿GitHub dijo que se pasó el límite de consultas?</summary>
         public static bool IsRateLimit(Exception ex)
         {

@@ -179,6 +179,7 @@ namespace Actualizador.Updates
             }
             c.Processes = procs.ToArray();
             c.Signers = new string[0];      // nunca del archivo: el firmante tiene que ser el del programa instalado
+            c.SignerFromInstalled = true;
             c.Recommended = true;
             c.Note = Fmt.Truncate((Json.Str(x, "nota") ?? "").Trim(), 300);
             c.HowToUpdate = "Descargala de su página oficial (clic derecho › «Abrir sitio del fabricante»).";

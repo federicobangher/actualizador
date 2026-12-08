@@ -655,7 +655,7 @@ namespace Actualizador.Tests
                 else Check(VersionUtil.Parse(c.FinalVersion) != null && !string.IsNullOrEmpty(c.Note), c.Id + ": versión final y aclaración");
                 Check(c.InfoUrl == null || Fmt.WebUrl(c.InfoUrl) != null, c.Id + ": sitio válido");
                 if (c.Install == VendorInstall.SignedInstaller || c.Install == VendorInstall.AdobeMsp)
-                    Check(c.Signers != null && c.Signers.Length > 0, c.Id + ": firmante esperado");
+                    Check((c.Signers != null && c.Signers.Length > 0) || (c.SignerFromInstalled && c.Install == VendorInstall.SignedInstaller), c.Id + ": firmante esperado");
                 Check(InstallerRules.IsSafeArgs(c.SilentArgs) && InstallerRules.IsSafeArgs(c.MachineArgs), c.Id + ": interruptores seguros");
                 Check(!string.IsNullOrEmpty(c.HowToUpdate), c.Id + ": cómo actualizarlo a mano");
             }

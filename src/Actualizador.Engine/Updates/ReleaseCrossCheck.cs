@@ -154,14 +154,25 @@ namespace Actualizador.Updates
             var repos = new List<string>();
             foreach (var j in jobs) if (j.Repo != null && !repos.Exists(delegate(string r) { return r.Equals(j.Repo, StringComparison.OrdinalIgnoreCase); })) repos.Add(j.Repo);
             if (repos.Count == 0) return 0;
-            var releaseCache = FetchForTests == null ? QueryCache.Open("github-versiones", ReleasesLife) : null;
+            var releaseCache = FetchForTests == null ? QueryCache.Open("github-versiones", ReleasesLife) : CacheForTests;
             var toAsk = new List<string>();
             foreach (string repo in repos)
             {
                 string cached;
                 if (releaseCache != null && releaseCache.TryGet(repo, out cached))
                 {
-                    try { byRepo[repo] = GitHubRules.ParseReleaseList(cached); } catch (Exception qx) { Log.Quiet("Caché de versiones de GitHub", qx); toAsk.Add(repo); }
+                    List<GitHubRelease> fromCache = null;
+                    try { fromCache = GitHubRules.ParseReleaseList(cached); } catch (Exception qx) { Log.Quiet("Caché de versiones de GitHub", qx); }
+                    // 2.0.59 (diagnóstico del 08/12/2026, Telegram 7.5.2): una versión nueva guardada SIN su instalador se vuelve a consultar.
+                    // GitHub publica la versión y el proyecto sube los archivos después: la lista se guardaba 6 horas así y, al actualizar,
+                    // «no hay un instalador claro para x64» abría la página aunque el instalador ya estaba publicado.
+                    if (fromCache != null && StaleWithoutInstaller(ctx, jobs, repo, fromCache, programs))
+                    {
+                        Log.Info("GitHub " + repo + ": la versión guardada no tenía su instalador; se vuelve a consultar");
+                        if (FetchForTests == null) GitHubApiCache.Forget(GitHubRules.ReleasesUrl(repo, ReleasesPerPage));
+                        fromCache = null;
+                    }
+                    if (fromCache != null) byRepo[repo] = fromCache; else toAsk.Add(repo);
                 }
                 else toAsk.Add(repo);
             }
@@ -222,6 +233,75 @@ namespace Actualizador.Updates
             else if (skipped > 0) notes.Add(Fmt.Plural(skipped, "programa no se contrastó", "programas no se contrastaron") + " con su proyecto de GitHub esta vez (límite de consultas): se completan en la próxima búsqueda.");
             Log.Info("Contraste con GitHub: " + jobs.Count + " filas, " + repos.Count + " proyectos, " + toAsk.Count + " consultas, en " + Fmt.Duration(DateTime.UtcNow - started));
             return lagging + betas + offered + held;
+        }
+
+        /// <summary>Sólo para las pruebas: la caché de versiones (con <see cref="FetchForTests"/> no se usa la del disco).</summary>
+        internal static QueryCache CacheForTests;
+
+        /// <summary>
+        /// 2.0.59: ¿la lista guardada de <paramref name="repo"/> tiene, para alguna fila, una versión estable más nueva que la instalada pero
+        /// sin un instalador para ella? Entonces se vuelve a consultar: el proyecto pudo subir los archivos después de publicar la versión.
+        /// </summary>
+        static bool StaleWithoutInstaller(UpdateContext ctx, List<Job> jobs, string repo, List<GitHubRelease> list, List<InstalledProgram> programs)
+        {
+            foreach (var j in jobs)
+            {
+                if (j.Repo == null || !j.Repo.Equals(repo, StringComparison.OrdinalIgnoreCase)) continue;
+                string installed = j.Row.InstalledVersion ?? "";
+                if (VersionUtil.Parse(installed) == null) continue;
+                bool series = SiteVersions.IsSideBySide(j.Row.Name);
+                var stable = GitHubRules.NewestStable(list.FindAll(delegate(GitHubRelease r) { return !series || SameSeries(r.Version, installed); }));
+                if (stable == null || !VersionUtil.IsNewer(stable.Version, installed)) continue;
+                if (!GitHubRules.HasWindowsInstaller(stable)) return true;
+                var p = WingetProvider.FindProgram(programs, j.Row.Name, installed);
+                if (p != null && !p.Unregistered && GitHubRules.PickAsset(stable, VendorProvider.ArchitectureOf(ctx, p), WingetDirect.LooksMsi(p)) == null) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 2.0.59: lo necesario para volver a buscar el instalador AL ACTUALIZAR una fila que GitHub publicó sin un instalador claro (o sin
+        /// su SHA-256). Va en <see cref="UpdateCandidate.ProviderTag"/> de la fila que abre la página (<see cref="SiteProvider"/>).
+        /// </summary>
+        public sealed class LateRelease
+        {
+            public string Repo = "", Version = "", Catalog = "";
+            public InstalledProgram Program;
+            public bool FromWinget;
+            public string Why = "";
+        }
+
+        /// <summary>
+        /// 2.0.59: al actualizar, se vuelve a consultar GitHub (sin la caché) para una fila que en la búsqueda no tenía un instalador claro.
+        /// Si ahora está, la fila pasa a instalarse verificada (SHA-256 de GitHub y firma del mismo editor) en vez de abrir la página.
+        /// true si quedó instalable desde acá.
+        /// </summary>
+        public static bool RetryAtInstall(UpdateContext ctx, UpdateCandidate c)
+        {
+            var late = c == null ? null : c.ProviderTag as LateRelease;
+            if (late == null || late.Program == null || string.IsNullOrEmpty(late.Repo)) return false;
+            List<GitHubRelease> list;
+            try
+            {
+                if (FetchForTests == null) GitHubApiCache.Forget(GitHubRules.ReleasesUrl(late.Repo, ReleasesPerPage));
+                string json = Get(GitHubRules.ReleasesUrl(late.Repo, ReleasesPerPage), GitHubRules.IsApi, "application/vnd.github+json");
+                if (json == null) return false;
+                list = GitHubRules.ParseReleaseList(json);
+                var cache = FetchForTests == null ? QueryCache.Open("github-versiones", ReleasesLife) : CacheForTests;
+                if (cache != null) { cache.Put(late.Repo, Compact(list)); cache.Save(); }
+            }
+            catch (OperationCanceledByUserException) { throw; }
+            catch (Exception ex) { Log.Warn("GitHub " + late.Repo + " (al actualizar): " + Http.Describe(ex)); return false; }
+            bool series = SiteVersions.IsSideBySide(c.Name);
+            string installed = c.InstalledVersion ?? "";
+            var stable = GitHubRules.NewestStable(list.FindAll(delegate(GitHubRelease r) { return !series || SameSeries(r.Version, installed); }));
+            if (stable == null || VersionUtil.Parse(installed) == null || !VersionUtil.IsNewer(stable.Version, installed)) return false;
+            MarkLagging(ctx, c, late.Program, late.Repo, stable, late.Catalog, late.FromWinget);
+            bool ok = c.ProviderName == VendorProvider.ProviderId && c.Installable;
+            var still = c.ProviderTag as LateRelease;
+            Log.Info(c.Name + ": " + (ok ? "al actualizar ya está el instalador de la " + stable.Version + " en github.com/" + late.Repo + "; se instala verificado"
+                                          : "tampoco al actualizar hay un instalador para instalar desde acá (" + (still != null ? still.Why : "no se puede instalar desde acá") + ")"));
+            return ok;
         }
 
         public enum Outcome { None, Lagging, PreReleaseNoted, PreReleaseOffered, HeldByOfficialPage }
@@ -402,10 +482,18 @@ namespace Actualizador.Updates
             if (officialPage != null) c.InfoUrl = officialPage;
             c.ProviderName = SiteProvider.ProviderId;
             c.ProviderTag = null;
+            // 2.0.59: si sólo faltaba el archivo (o su SHA-256), al actualizar se vuelve a buscar en GitHub antes de abrir la página.
+            if (plan != null && (asset == null || asset.Sha256.Length != 64))
+                c.ProviderTag = new LateRelease { Repo = repo, Version = stable.Version, Catalog = catalog, Program = p, FromWinget = fromWinget, Why = why };
             c.Installable = true;
-            c.Recommended = false;
-            c.Detail = lead + " No se instala desde acá: " + why + ". Al actualizarla se abre su página " +
-                       (officialPage != null ? "oficial (" + TryUri(officialPage).Host + ")." : "de descarga.");
+            c.Recommended = c.ProviderTag is LateRelease;
+            if (c.ProviderTag is LateRelease)
+                c.Detail = lead + " Todavía no se puede instalar desde acá: " + why + " (suele pasar las primeras horas: el proyecto publica la versión y " +
+                           "sube los archivos después). Al actualizarla se vuelve a buscar el instalador en GitHub y, si ya está, se instala verificado; " +
+                           "si no, se abre su página " + (officialPage != null ? "oficial (" + TryUri(officialPage).Host + ")." : "de descarga.");
+            else
+                c.Detail = lead + " No se instala desde acá: " + why + ". Al actualizarla se abre su página " +
+                           (officialPage != null ? "oficial (" + TryUri(officialPage).Host + ")." : "de descarga.");
         }
 
         /// <summary>La página oficial que registra el programa (la de actualizaciones primero) que no sea de GitHub, o null.</summary>

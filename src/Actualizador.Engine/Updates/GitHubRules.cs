@@ -160,7 +160,9 @@ namespace Actualizador.Updates
         static readonly Regex Excluded = new Regex(@"portable|debug|symbol|pdb|source|src\b|uninstall|update(?:r)?[-_.]?only|\.(?:sig|asc|sha\d*)$|checksum", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         static readonly Regex X64 = new Regex(@"(?:x64|x86[-_]64|amd64|win64|64[-_]?bit)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         static readonly Regex X86 = new Regex(@"(?:x86(?![-_]64)|win32|i[36]86|32[-_]?bit)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        static readonly Regex Arm = new Regex(@"(?:arm64|aarch64)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        // 2.0.59: también «arm» solo entre separadores. Telegram 7.5.2 publica «td-setup-win-arm-7.5.2.exe»: sin esto contaba como
+        // instalador sin arquitectura y, en una PC x64 sin el de x64 a la vista, se podía elegir el de ARM.
+        static readonly Regex Arm = new Regex(@"(?:arm64|aarch64|(?<![a-z0-9])arm(?![a-z0-9]))", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         static readonly Regex SetupWord = new Regex(@"setup|install", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         static string ArchOf(string name)
@@ -169,6 +171,21 @@ namespace Actualizador.Updates
             if (X64.IsMatch(name)) return "x64";
             if (X86.IsMatch(name)) return "x86";
             return "";
+        }
+
+        /// <summary>
+        /// 2.0.59: ¿la versión publica algún instalador de Windows (.exe o .msi, sin portables ni símbolos)? Una versión recién publicada
+        /// puede estar todavía sin sus archivos (el proyecto los sube después): Telegram 7.5.2 se leyó así y quedó guardada 6 horas.
+        /// </summary>
+        public static bool HasWindowsInstaller(GitHubRelease release)
+        {
+            if (release == null) return false;
+            foreach (var a in release.Assets)
+            {
+                string n = a.Name;
+                if ((n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".msi", StringComparison.OrdinalIgnoreCase)) && !Excluded.IsMatch(n)) return true;
+            }
+            return false;
         }
 
         /// <summary>

@@ -70,6 +70,17 @@ namespace Actualizador.Updates
         /// <summary>Lo guardado ocupa (caracteres). Para las pruebas.</summary>
         public static long Size { get { lock (pages) return total; } }
 
+        /// <summary>2.0.59: olvida una página (una versión de GitHub leída sin su instalador se vuelve a consultar).</summary>
+        public static void Forget(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return;
+            lock (pages)
+            {
+                Entry e;
+                if (pages.TryGetValue(key, out e)) { total -= e.Text.Length; pages.Remove(key); }
+            }
+        }
+
         /// <summary>Olvida todo (Opciones › «Olvidar las consultas guardadas», y las pruebas).</summary>
         public static void Clear()
         {

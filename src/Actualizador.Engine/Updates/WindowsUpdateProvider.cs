@@ -14,7 +14,7 @@ namespace Actualizador.Updates
     /// Agente de Windows Update: existe desde Windows XP, respeta WSUS/directivas y todo lo
     /// que instala viene firmado por Microsoft.
     /// </summary>
-    public sealed class WindowsUpdateProvider : IUpdateProvider
+    public sealed partial class WindowsUpdateProvider : IUpdateProvider
     {
         public const string ProviderId = "windowsupdate";
         object session;
@@ -800,6 +800,7 @@ namespace Actualizador.Updates
 
         public void Install(UpdateContext ctx, List<UpdateCandidate> items, Action<UpdateCandidate> changed)
         {
+            lock (lastError) lastError.Clear();
             if (!ctx.IsAdmin)
             {
                 foreach (var c in items) { c.Status = UpdateStatus.Fallida; c.Result = "Requiere ejecutar como administrador"; changed(c); }
@@ -856,6 +857,8 @@ namespace Actualizador.Updates
                 busyWith = InstallOne(ctx, c, changed);
                 changed(c);
             }
+            // 2.0.59: lo que falló porque faltan o están dañados archivos de componentes de Windows se repara con DISM y se reintenta.
+            if (busyWith == null && !ctx.CancelRequested && AutoRepair) RepairAndRetry(ctx, ordered, changed);
         }
 
         /// <summary>2.0.52: instalar juntas las actualizaciones comunes (se puede apagar para volver a la instalación de a una).</summary>
@@ -916,6 +919,7 @@ namespace Actualizador.Updates
             {
                 c.Status = UpdateStatus.Fallida;
                 int hr = SystemCollectors.ToInt(Com.TryGet(ur, "HResult"));
+                Remember(c, hr);
                 string hint = InstallErrorHint(hr);
                 c.Result = SystemCollectors.WuResult(irc) + " (" + Fmt.Hex(hr) + ")" + (hint.Length > 0 ? ": " + hint : "");
             }
@@ -976,6 +980,7 @@ namespace Actualizador.Updates
                     int drc = SystemCollectors.ToInt(Com.TryGet(dr, "ResultCode"));
                     if (drc == 2 || drc == 3) { install.Add(pending[i]); installObjs.Add(objs[i]); continue; }
                     int dhr = SystemCollectors.ToInt(Com.TryGet(dr, "HResult"));
+                    Remember(pending[i], dhr);
                     string dhint = InstallErrorHint(dhr);
                     pending[i].Status = UpdateStatus.Fallida;
                     pending[i].Result = "Falló la descarga (" + SystemCollectors.WuResult(drc) + ", " + Fmt.Hex(dhr) + ")" + (dhint.Length > 0 ? ": " + dhint : "");
@@ -1076,6 +1081,7 @@ namespace Actualizador.Updates
                 {
                     c.Status = UpdateStatus.Fallida;
                     int dhr = SystemCollectors.ToInt(Com.TryGet(dres, "HResult"));
+                    Remember(c, dhr);
                     string dhint = InstallErrorHint(dhr);
                     c.Result = "Falló la descarga (" + SystemCollectors.WuResult(drc) + ", " + Fmt.Hex(dhr) + ")" + (dhint.Length > 0 ? ": " + dhint : "");
                     changed(c);

@@ -282,6 +282,13 @@ namespace Actualizador.Updates
                 if (!HasSwitch(a, "/quiet")) a = (a + " /quiet").Trim();
                 return a;
             }
+            // 2.0.59: el actualizador Squirrel de las apps de Electron (balenaEtcher, Discord, Teams clásico…): «Update.exe --uninstall -s».
+            if (name.Equals("update.exe", StringComparison.OrdinalIgnoreCase) && HasSwitch(args, "--uninstall"))
+            {
+                string a = (args ?? "").Trim();
+                if (!HasSwitch(a, "-s") && !HasSwitch(a, "--silent")) a = (a + " -s").Trim();
+                return a;
+            }
             return null;
         }
 

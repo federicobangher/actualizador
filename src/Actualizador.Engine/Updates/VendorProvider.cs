@@ -97,6 +97,8 @@ namespace Actualizador.Updates
             public readonly Dictionary<string, InstallerProbe> Probes = new Dictionary<string, InstallerProbe>(StringComparer.Ordinal);
             /// <summary>2.0.52: direcciones que fallaron por algo pasajero (no respondió a tiempo, se cortó): se reintentan al final.</summary>
             public readonly HashSet<string> Transient = new HashSet<string>(StringComparer.Ordinal);
+            /// <summary>2.0.59: versiones de GitHub que se volvieron a consultar porque estaban sin su instalador (una vez por búsqueda).</summary>
+            public readonly HashSet<string> Refetched = new HashSet<string>(StringComparer.Ordinal);
         }
 
         /// <summary>2.0.52: una consulta a un fabricante que falló, para reintentarla al final de la misma búsqueda.</summary>
@@ -723,9 +725,28 @@ namespace Actualizador.Updates
                     case VendorFeed.GitHubRelease:
                     {
                         var rel = GitHubRules.ParseRelease(Fetch(ctx, check, check.Url, "application/vnd.github+json", cache));
+                        // 2.0.59: la versión guardada (hasta 30 minutos) puede ser de recién publicada, sin sus archivos todavía: se
+                        // vuelve a consultar una vez antes de decir que no hay instalador.
+                        if (rel != null && !GitHubRules.HasWindowsInstaller(rel) && !cache.Refetched.Contains(check.Url))
+                        {
+                            cache.Refetched.Add(check.Url);
+                            Log.Info(check.Product + ": la versión " + rel.Version + " leída no tenía su instalador; se vuelve a consultar GitHub");
+                            if (FetchForTests == null)
+                            {
+                                GitHubApiCache.Forget(check.Url);
+                                RecentPages.Forget("application/vnd.github+json " + check.Url);
+                            }
+                            cache.Pages.Remove(check.Url);
+                            try { rel = GitHubRules.ParseRelease(Fetch(ctx, check, check.Url, "application/vnd.github+json", cache)) ?? rel; }
+                            catch (OperationCanceledByUserException) { throw; }
+                            catch (Exception rx) { Log.Info(check.Product + ": " + Http.Describe(rx)); }
+                        }
                         if (rel == null) { error = "el proyecto no publica una versión estable"; break; }
                         latest = rel.Version;
-                        var asset = GitHubRules.PickAsset(rel, plan.Arch, false);
+                        // 2.0.59: lo que se instala al lado (Cura) va con la misma tecnología que lo instalado si se puede (el .msi para
+                        // lo instalado con Windows Installer), y si no con la otra: la copia vieja se desinstala después igual.
+                        bool msi = check.SideBySide && WingetDirect.LooksMsi(p);
+                        var asset = GitHubRules.PickAsset(rel, plan.Arch, msi) ?? (check.SideBySide ? GitHubRules.PickAsset(rel, plan.Arch, !msi) : null);
                         Uri u;
                         if (asset != null && Uri.TryCreate(asset.Url, UriKind.Absolute, out u) && check.Allows(u))
                         {

@@ -481,6 +481,16 @@ namespace Actualizador.Tests
             Run("versión 2.0.57", TestVersion2057);
             // --- 2.0.58: se instala de a uno, se baja de a 4 (Pruebas2057.cs)
             Run("versión 2.0.58", TestVersion2058);
+            // --- 2.0.59: «algunos da error y otros abre la página para descargar» (Pruebas2059.cs)
+            Run("GitHub: los instaladores de Telegram 7.5.2 («td-setup-win-x64») y «arm» es ARM", TestInstaladoresTelegram2059);
+            Run("GitHub: la versión guardada sin su instalador se vuelve a consultar (Telegram 7.5.2)", TestListaGuardadaSinInstalador2059);
+            Run("GitHub: al actualizar se vuelve a buscar el instalador antes de abrir la página", TestReintentoAlActualizar2059);
+            Run("la copia anterior que deja el instalador nuevo al lado: cuál es y cómo se desinstala", TestCopiaAnterior2059);
+            Run("balenaEtcher 2.1.12 como «Etcher»: actualizada, y se quita la 2.1.9", TestEtcherAlLado2059);
+            Run("UltiMaker Cura: se instala desde acá y se desinstala la versión anterior", TestCuraSeActualiza2059);
+            Run("catálogo: sin firmante fijo sólo con el firmante de lo instalado", TestFirmanteDelCatalogo2059);
+            Run("Windows Update 0x800F081F: se repara con DISM y se reintenta", TestRepararWindowsUpdate2059);
+            Run("versión 2.0.59", TestVersion2059);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

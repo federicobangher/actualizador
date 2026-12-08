@@ -773,9 +773,24 @@ namespace Actualizador.Updates
                     ? ". Sigue instalada también la " + Fmt.JoinY(older) + " (otra copia del programa, quizá de otra arquitectura): si no la usás, desinstalala desde Configuración › Aplicaciones"
                     : "";
                 c.InstalledVersion = best;
+                // 2.0.59 (diagnóstico del 08/12/2026, balenaEtcher 2.1.9 → 2.1.12): el instalador nuevo puso la versión en OTRA entrada
+                // («Etcher», otra carpeta) y dejó la vieja («balenaEtcher» con «app-2.1.9»). Los archivos que cuentan son los de la entrada
+                // nueva; la vieja es una copia que quedó y se desinstala al final.
+                InstalledProgram leftBehind = null, freshEntry = null;
+                if (prog != null && expectedKnown && !VersionUtil.IsNewer(expected, best) && (RunForTests == null || OldCopies.ProgramsNowForTests != null))
+                {
+                    try { leftBehind = OldCopies.LeftBehind(OldCopies.ProgramsNow(ctx), ctx.Programs, prog, best, null, out freshEntry); }
+                    catch (Exception ex) { Log.Warn("Copia anterior de " + c.Name + ": " + ex.Message); leftBehind = null; }
+                    if (leftBehind != null)
+                    {
+                        Log.Info(c.Name + ": la " + best + " quedó en otra entrada («" + freshEntry.Name + "»); la " + leftBehind.Version + " es una copia que dejó el instalador");
+                        olderNote = "";
+                    }
+                }
                 string source = "";
                 string files = "";
-                if (prog != null) { try { files = FilesVersion(prog, best, out source); } catch (Exception ex) { Log.Warn("Versión de los archivos de " + c.Name + ": " + ex.Message); } }
+                var filesOf = freshEntry ?? prog;
+                if (filesOf != null) { try { files = FilesVersion(filesOf, best, out source); } catch (Exception ex) { Log.Warn("Versión de los archivos de " + c.Name + ": " + ex.Message); } }
                 if (!expectedKnown || !VersionUtil.IsNewer(expected, best))
                 {
                     // El registro llegó. «version.json» es la versión de los archivos (el ejecutable no siempre sube con el producto).
@@ -787,7 +802,7 @@ namespace Actualizador.Updates
                         Log.Warn(c.Name + ": " + c.Result);
                         return;
                     }
-                    c.Result = done + olderNote;
+                    c.Result = done + olderNote + RemoveLeftBehind(ctx, c, leftBehind, freshEntry);
                     return;
                 }
                 if (files.Length > 0 && ProgramRules.FilesAlreadyAt(files, best, expected, ProgramRules.IsProductVersionSource(source)))
@@ -825,6 +840,27 @@ namespace Actualizador.Updates
                 Log.Warn(c.Name + ": " + c.Result);
             }
             catch (Exception ex) { Log.Warn("No se pudo confirmar la versión de " + c.Name + ": " + ex.Message); }
+        }
+
+        /// <summary>
+        /// 2.0.59: desinstala en silencio la copia vieja que dejó el instalador al poner la versión nueva en otra entrada (<see cref="OldCopies"/>).
+        /// Devuelve lo que se agrega al resultado de la fila ("" si no había copia).
+        /// </summary>
+        string RemoveLeftBehind(UpdateContext ctx, UpdateCandidate c, InstalledProgram old, InstalledProgram fresh)
+        {
+            if (old == null) return "";
+            ctx.Report("Desinstalando la copia anterior de " + c.Name + " (" + old.Name + " " + old.Version + ") que dejó el instalador nuevo…");
+            string why;
+            try { why = OldCopies.Remove(ctx, old, null); }
+            catch (Exception ex) { why = ex.Message; }
+            string where = fresh != null && !string.Equals(fresh.Name, old.Name, StringComparison.OrdinalIgnoreCase) ? " (ahora figura como «" + fresh.Name + "»)" : "";
+            if (why == null)
+            {
+                Log.Info(c.Name + ": se desinstaló la copia anterior " + old.Version);
+                return where + ". Se desinstaló la " + old.Version + " («" + old.Name + "»), que el instalador nuevo dejó al lado en otra carpeta";
+            }
+            Log.Warn(c.Name + ": no se pudo desinstalar la copia anterior " + old.Version + ": " + why);
+            return where + ". Quedó también la " + old.Version + " («" + old.Name + "», otra carpeta), porque " + why + ": desinstalala desde Configuración › Aplicaciones";
         }
 
         static string LastLine(string text)

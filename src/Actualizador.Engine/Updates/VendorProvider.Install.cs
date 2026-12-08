@@ -35,6 +35,7 @@ namespace Actualizador.Updates
                         case VendorInstall.SignedInstaller:
                             InstallSigned(ctx, c, plan, changed);
                             OpenPageInstead(ctx, c, plan);
+                            RemoveOldSideBySide(ctx, c, plan, changed);
                             break;
                         case VendorInstall.AdobeMsp: InstallAdobe(ctx, c, plan, changed); break;
                         case VendorInstall.OfficeClickToRun: InstallOffice(ctx, c, plan, changed); break;
@@ -66,12 +67,15 @@ namespace Actualizador.Updates
         /// </summary>
         void OpenPageInstead(UpdateContext ctx, UpdateCandidate c, VendorPlan plan)
         {
-            if (plan == null || plan.Check != null || string.IsNullOrEmpty(plan.SitePage) || c.Status != UpdateStatus.Fallida || !plan.Locating || plan.InstallerRan) return;
+            if (plan == null) return;
+            // 2.0.59: Cura (se instala al lado) también: si no se pudo bajar o verificar su instalador, se abre su página como antes.
+            string page = plan.Check == null ? plan.SitePage : plan.Check.SideBySide ? plan.Check.InfoUrl : null;
+            if (string.IsNullOrEmpty(page) || c.Status != UpdateStatus.Fallida || !plan.Locating || plan.InstallerRan) return;
             // Desde la consola o la revisión programada no se abre el navegador: queda el motivo en la fila (y el código de salida).
             if (ctx.CancelRequested || Unattended) return;
             var policy = UpdateManager.PolicyForTests ?? Policy.Current;
             if (!policy.AllowOpenPages || !policy.IsSourceAllowed(SiteProvider.ProviderId)) return;
-            string url = Fmt.WebUrl(plan.SitePage);
+            string url = Fmt.WebUrl(page);
             Uri u;
             if (url == null || !Uri.TryCreate(url, UriKind.Absolute, out u) || !SiteVersions.IsPublicPage(u)) return;
             string why = (c.Result ?? "").Trim().TrimEnd('.');
@@ -240,6 +244,8 @@ namespace Actualizador.Updates
             try { subject = SubjectOf(file); }
             catch (Exception ex) { return "no se pudo leer la firma del instalador (" + ex.Message + "): no se instala"; }
             Log.Info(c.Name + ": firmante del instalador: " + subject);
+            if (plan.Check != null && (plan.Check.Signers == null || plan.Check.Signers.Length == 0) && !plan.Check.SignerFromInstalled)
+                return "el catálogo no dice qué firmante esperar para " + plan.Check.Product + ": no se instala";
             if (plan.Check != null && plan.Check.Signers != null && plan.Check.Signers.Length > 0)
             {
                 if (!InstallerRules.SignerAccepted(subject, plan.Check.Signers))
@@ -867,7 +873,8 @@ namespace Actualizador.Updates
             }
             string filesSource = "";
             string files = "";
-            if (plan.Program != null && VersionUtil.Parse(now) != null)
+            // 2.0.59: lo que se instala al lado (Cura) deja la versión nueva en OTRA carpeta: los archivos de la vieja no dicen nada.
+            if (plan.Program != null && VersionUtil.Parse(now) != null && !(plan.Check != null && plan.Check.SideBySide))
             {
                 try { files = WingetProvider.FilesVersion(plan.Program, now, out filesSource); }
                 catch (Exception ex) { Log.Warn("Versión de los archivos de " + c.Name + ": " + ex.Message); files = ""; }
