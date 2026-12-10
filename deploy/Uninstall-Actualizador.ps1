@@ -40,7 +40,29 @@ Set-StrictMode -Version 2.0
 $ClaveDesinstalar = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Actualizador'
 $OtrasClaves = @('HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Actualizador',
                  'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Actualizador')
-$Datos = Join-Path $env:ProgramData 'Actualizador'
+# 2.0.60 (auditoría): las carpetas del sistema salen de HKLM, no de $env:ProgramFiles / $env:ProgramData / $env:PUBLIC: un usuario común
+# puede redefinir esas variables en su cuenta (HKCU\Environment) y este script corre como administrador (instalaría o borraría en una
+# carpeta elegida por él).
+function Get-CarpetaSistema([string]$Clave, [string]$Valor, [string]$Respaldo) {
+    try {
+        $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+        $k = $base.OpenSubKey($Clave)
+        if ($k) {
+            $v = [string]$k.GetValue($Valor, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            $k.Close()
+            if ($v) {
+                $v = $v -ireplace '%SystemDrive%', ([IO.Path]::GetPathRoot([Environment]::SystemDirectory).TrimEnd('\'))
+                if ($v -notmatch '%' -and (Test-Path -LiteralPath $v)) { return $v.TrimEnd('\') }
+            }
+        }
+    } catch { }
+    return $Respaldo
+}
+$RaizSistema = [IO.Path]::GetPathRoot([Environment]::SystemDirectory)
+$CarpetaProgramas = Get-CarpetaSistema 'SOFTWARE\Microsoft\Windows\CurrentVersion' 'ProgramFilesDir' (Join-Path $RaizSistema 'Program Files')
+$CarpetaDatos = Get-CarpetaSistema 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' 'ProgramData' (Join-Path $RaizSistema 'ProgramData')
+$CarpetaPublica = Get-CarpetaSistema 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' 'Public' (Join-Path $RaizSistema 'Users\Public')
+$Datos = Join-Path $CarpetaDatos 'Actualizador'
 $Ejecutables = @('Actualizador.exe', 'Actualizador.Cli.exe', 'Actualizador.Aviso.exe')
 $Procesos = @('Actualizador', 'Actualizador.Cli', 'Actualizador.Aviso')
 # 2.0.41 (relevamiento): la carpeta de sistema de Windows, no la variable SystemRoot (el usuario puede redefinirla y este
@@ -131,7 +153,7 @@ try {
         try { $destino = [string](Get-ItemProperty -LiteralPath $ClaveDesinstalar -Name 'InstallLocation' -ErrorAction Stop).InstallLocation } catch { }
     }
     if (-not $destino -and $PSScriptRoot -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Actualizador.exe'))) { $destino = $PSScriptRoot }
-    if (-not $destino) { $destino = Join-Path $env:ProgramFiles 'Actualizador' }
+    if (-not $destino) { $destino = Join-Path $CarpetaProgramas 'Actualizador' }
     $destino = $destino.TrimEnd('\')
     Write-Host "Actualizador - desinstalación - $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') - $env:USERDOMAIN\$env:USERNAME - $destino"
 
@@ -197,7 +219,7 @@ try {
     # 4. Accesos directos a Actualizador: los comunes y los de cada usuario.
     $shell = $null
     try { $shell = New-Object -ComObject WScript.Shell } catch { }
-    $lugares = @((Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'), (Join-Path $env:PUBLIC 'Desktop'))
+    $lugares = @((Join-Path $CarpetaDatos 'Microsoft\Windows\Start Menu\Programs'), (Join-Path $CarpetaPublica 'Desktop'))
     foreach ($perfil in @(Get-Perfiles)) {
         $lugares += (Join-Path $perfil 'Desktop')
         $lugares += (Join-Path $perfil 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs')

@@ -87,7 +87,8 @@ namespace Actualizador.Tests
 
             // El instalador pasa una instalación de SuperProgram a Actualizador.
             string inst = Leer(raiz, "deploy/Install-Actualizador.ps1");
-            Check(inst.Contains("$Destino = (Join-Path $env:ProgramFiles 'Actualizador')"), "se instala en Program Files\\Actualizador");
+            // 2.0.60: Program Files sale de HKLM (ProgramFilesDir), no de $env:ProgramFiles, que el usuario puede redefinir en su cuenta.
+            Check(inst.Contains("$Destino = Join-Path $CarpetaProgramas 'Actualizador'") && inst.Contains("'ProgramFilesDir'"), "se instala en Program Files\\Actualizador");
             Check(inst.Contains("$Viejo = 'SuperProgram'") && inst.Contains("$ViejosProcesos -contains $_.Name"), "cierra SuperProgram si está abierto");
             Check(inst.Contains("RegisterTask($nuevoNombre, $nuevoXml, 6, $null, $null, 3)") && inst.Contains("DeleteTask($t.Name, 0)"),
                   "las revisiones programadas viejas se vuelven a crear con el nombre nuevo y se quitan las viejas");

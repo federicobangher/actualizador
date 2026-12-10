@@ -37,7 +37,7 @@
 [CmdletBinding()]
 param(
     [string]$Origen,
-    [string]$Destino = (Join-Path $env:ProgramFiles 'Actualizador'),
+    [string]$Destino,
     [string]$Politica,
     [switch]$Limpio,
     [switch]$ExigirFirma,
@@ -48,12 +48,36 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
 
+# 2.0.60 (auditoría): las carpetas del sistema salen de HKLM, no de $env:ProgramFiles / $env:ProgramData / $env:PUBLIC: un usuario común
+# puede redefinir esas variables en su cuenta (HKCU\Environment) y este script corre como administrador (instalaría o borraría en una
+# carpeta elegida por él).
+function Get-CarpetaSistema([string]$Clave, [string]$Valor, [string]$Respaldo) {
+    try {
+        $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+        $k = $base.OpenSubKey($Clave)
+        if ($k) {
+            $v = [string]$k.GetValue($Valor, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            $k.Close()
+            if ($v) {
+                $v = $v -ireplace '%SystemDrive%', ([IO.Path]::GetPathRoot([Environment]::SystemDirectory).TrimEnd('\'))
+                if ($v -notmatch '%' -and (Test-Path -LiteralPath $v)) { return $v.TrimEnd('\') }
+            }
+        }
+    } catch { }
+    return $Respaldo
+}
+$RaizSistema = [IO.Path]::GetPathRoot([Environment]::SystemDirectory)
+$CarpetaProgramas = Get-CarpetaSistema 'SOFTWARE\Microsoft\Windows\CurrentVersion' 'ProgramFilesDir' (Join-Path $RaizSistema 'Program Files')
+$CarpetaDatos = Get-CarpetaSistema 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' 'ProgramData' (Join-Path $RaizSistema 'ProgramData')
+$CarpetaPublica = Get-CarpetaSistema 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' 'Public' (Join-Path $RaizSistema 'Users\Public')
+if (-not $Destino) { $Destino = Join-Path $CarpetaProgramas 'Actualizador' }
+
 $Nombre = 'Actualizador'
 $Editor = 'Federico Bangher'
 $ClaveDesinstalar = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Actualizador'
 $OtrasClaves = @('HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Actualizador',
                  'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Actualizador')
-$Datos = Join-Path $env:ProgramData 'Actualizador'
+$Datos = Join-Path $CarpetaDatos 'Actualizador'
 $Ejecutables = @('Actualizador.exe', 'Actualizador.Cli.exe', 'Actualizador.Aviso.exe')
 $Procesos = @('Actualizador', 'Actualizador.Cli', 'Actualizador.Aviso')
 
@@ -62,7 +86,7 @@ $Viejo = 'SuperProgram'
 $ViejaClave = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SuperProgram'
 $ViejasClaves = @($ViejaClave, 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\SuperProgram',
                   'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SuperProgram')
-$ViejosDatos = Join-Path $env:ProgramData 'SuperProgram'
+$ViejosDatos = Join-Path $CarpetaDatos 'SuperProgram'
 $ViejosEjecutables = @('SuperProgram.exe', 'SuperProgram.Cli.exe', 'SuperProgram.Aviso.exe')
 $ViejosProcesos = @('SuperProgram', 'SuperProgram.Cli', 'SuperProgram.Aviso')
 
@@ -76,6 +100,27 @@ function Write-Paso([string]$t) { Write-Host ''; Write-Host "=== $t" -Foreground
 function Test-Enlace([string]$Ruta) {
     if (-not (Test-Path -LiteralPath $Ruta)) { return $false }
     return [bool]((Get-Item -LiteralPath $Ruta -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)
+}
+
+# 2.0.60: los valores de una clave de HKLM (vista de 64 bits) con su tipo, para restaurarla sin pasar por un archivo.
+function Get-ValoresClave([string]$Ruta) {
+    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+    $k = $base.OpenSubKey($Ruta)
+    if (-not $k) { return $null }
+    try {
+        $lista = @()
+        foreach ($n in $k.GetValueNames()) {
+            $lista += New-Object PSObject -Property @{ Nombre = $n; Tipo = $k.GetValueKind($n)
+                Valor = $k.GetValue($n, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) }
+        }
+        return ,$lista
+    } finally { $k.Close() }
+}
+
+function Set-ValoresClave([string]$Ruta, $Valores) {
+    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+    $k = $base.CreateSubKey($Ruta)
+    try { foreach ($v in @($Valores)) { if ($v) { try { $k.SetValue($v.Nombre, $v.Valor, $v.Tipo) } catch { } } } } finally { $k.Close() }
 }
 
 function Set-AclAdministradores([string]$Carpeta, [bool]$UsuariosLeen) {
@@ -215,8 +260,10 @@ try {
     if (Test-Path -LiteralPath $ClaveDesinstalar) {
         $p = Get-ItemProperty -LiteralPath $ClaveDesinstalar -ErrorAction SilentlyContinue
         if ($p -and ($p.PSObject.Properties.Name -contains 'DisplayVersion')) { $anterior = [string]$p.DisplayVersion }
-        $claveVieja = Join-Path $env:TEMP ('Actualizador-clave-' + [Guid]::NewGuid().ToString('N') + '.reg')
-        & reg.exe export 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Actualizador' $claveVieja /y | Out-Null
+        # 2.0.60 (auditoría): la entrada de «Aplicaciones» se guarda EN MEMORIA para volver atrás. Antes se exportaba a un .reg en %TEMP%
+        # (carpeta del usuario) y, si algo fallaba, se importaba como administrador: un programa sin privilegios podía cambiar ese archivo
+        # mientras se instalaba y escribir lo que quisiera en HKLM.
+        $claveVieja = Get-ValoresClave 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Actualizador'
     }
     $eraUno = [bool](($anterior -and $anterior -match '^1\.') -or (Test-Path -LiteralPath (Join-Path $Destino 'desinstalar.bat')))
     if ($anterior) { Write-Host "Versión instalada: $anterior" }
@@ -225,7 +272,7 @@ try {
 
     # Con el nombre viejo (SuperProgram): dónde está y qué versión. Se quita recién cuando Actualizador abre bien (paso 4).
     $viejaVersion = $null
-    $viejaCarpeta = Join-Path $env:ProgramFiles $Viejo
+    $viejaCarpeta = Join-Path $CarpetaProgramas $Viejo
     if (Test-Path -LiteralPath $ViejaClave) {
         $p = Get-ItemProperty -LiteralPath $ViejaClave -ErrorAction SilentlyContinue
         if ($p -and ($p.PSObject.Properties.Name -contains 'DisplayVersion')) { $viejaVersion = [string]$p.DisplayVersion }
@@ -245,7 +292,7 @@ try {
 
     # Accesos directos a Actualizador: los comunes y los de cada usuario (se vuelven a crear al final).
     $perfiles = @(Get-Perfiles)
-    $comunes = @((Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'), (Join-Path $env:PUBLIC 'Desktop'))
+    $comunes = @((Join-Path $CarpetaDatos 'Microsoft\Windows\Start Menu\Programs'), (Join-Path $CarpetaPublica 'Desktop'))
     $lugaresAccesos = @($comunes)
     foreach ($perfil in $perfiles) {
         $lugaresAccesos += (Join-Path $perfil 'Desktop')
@@ -499,7 +546,6 @@ try {
     }
 
     if ($respaldo -and (Test-Path -LiteralPath $respaldo)) { Remove-Item -LiteralPath $respaldo -Recurse -Force -ErrorAction SilentlyContinue }
-    if ($claveVieja -and (Test-Path -LiteralPath $claveVieja)) { Remove-Item -LiteralPath $claveVieja -Force -ErrorAction SilentlyContinue }
     $antesTexto = ''
     if ($anterior) { $antesTexto = " (antes: $anterior)" }
     try { Write-EventLog -LogName Application -Source $Nombre -EventId 1001 -EntryType Information -Message "Actualizador $version instalado en $Destino por $env:USERDOMAIN\$env:USERNAME$antesTexto." } catch { }
@@ -516,9 +562,9 @@ try {
         try {
             if ($instalado -and (Test-Path -LiteralPath $Destino)) { Remove-Item -LiteralPath $Destino -Recurse -Force }
             Rename-Item -LiteralPath $respaldo -NewName (Split-Path -Leaf $Destino)
-            if ($claveVieja -and (Test-Path -LiteralPath $claveVieja)) { & reg.exe import $claveVieja 2>$null | Out-Null }
+            if ($claveVieja) { Set-ValoresClave 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Actualizador' $claveVieja }
             if ($habiaAccesos) {
-                foreach ($l in @((Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'), (Join-Path $env:PUBLIC 'Desktop'))) {
+                foreach ($l in @((Join-Path $CarpetaDatos 'Microsoft\Windows\Start Menu\Programs'), (Join-Path $CarpetaPublica 'Desktop'))) {
                     if (-not (Test-Path -LiteralPath $l)) { continue }
                     $s = $shell.CreateShortcut((Join-Path $l 'Actualizador.lnk'))
                     $s.TargetPath = (Join-Path $Destino 'Actualizador.exe')

@@ -52,6 +52,16 @@ namespace Actualizador.Core.Security
         /// <summary>El usuario no puede apagar fuentes ni cambiar el catálogo de fuentes desde Opciones.</summary>
         public bool LockSettings;
         public string SourcesCatalogUrl;
+        /// <summary>
+        /// 2.0.60: dónde se publican las versiones nuevas de Actualizador para los equipos de la empresa («propietario/repositorio» de GitHub o
+        /// una carpeta de red). Manda sobre la de Opciones y, como la pone un administrador, se instala sola como la de fábrica.
+        /// </summary>
+        public string VersionSource;
+        /// <summary>
+        /// 2.0.60: Actualizador se actualiza solo únicamente con versiones que traen la firma propia (Firmar.cmd) verificada con las claves
+        /// compiladas en el programa; sin firma (o sin claves) sólo avisa. Protege de una cuenta de GitHub comprometida.
+        /// </summary>
+        public bool RequireSignedVersions;
         /// <summary>Problemas al leer la política (se muestran en «Detalles de la búsqueda» y van al Visor de eventos).</summary>
         public readonly List<string> Problems = new List<string>();
 
@@ -62,7 +72,7 @@ namespace Actualizador.Core.Security
             {
                 return DisabledSources.Count == 0 && Blocked.Count == 0 && AllowedPublishers.Count == 0 && AllowOpenPages && AllowUnsignedSiteInstallers && AllowForcedDrivers &&
                        AllowInstallWinget && AllowInteractiveInstallers && AllowRegistryCleanup && !RequireRestorePoint && !RequireAdministrator && !LockSettings &&
-                       string.IsNullOrEmpty(SourcesCatalogUrl);
+                       string.IsNullOrEmpty(SourcesCatalogUrl) && string.IsNullOrEmpty(VersionSource) && !RequireSignedVersions;
             }
         }
 
@@ -174,8 +184,11 @@ namespace Actualizador.Core.Security
             RequireRestorePoint = Bool(root, "exigirPuntoDeRestauracion", RequireRestorePoint);
             RequireAdministrator = Bool(root, "exigirAdministrador", RequireAdministrator);
             LockSettings = Bool(root, "bloquearOpciones", LockSettings);
+            RequireSignedVersions = Bool(root, "exigirFirmaVersiones", RequireSignedVersions);
             string url = Json.Str(root, "catalogoFuentesUrl");
             if (!string.IsNullOrEmpty(url)) SetCatalogUrl(url);
+            string versions = Json.Str(root, "fuenteVersiones");
+            if (!string.IsNullOrEmpty(versions)) SetVersionSource(versions);
         }
 
         static bool Bool(object root, string key, bool fallback)
@@ -191,6 +204,19 @@ namespace Actualizador.Core.Security
             Uri u;
             if (Uri.TryCreate(url.Trim(), UriKind.Absolute, out u) && u.Scheme == Uri.UriSchemeHttps) SourcesCatalogUrl = u.AbsoluteUri;
             else Problems.Add("catalogoFuentesUrl tiene que ser una dirección https://");
+        }
+
+        static readonly Regex GitHubRepo = new Regex(@"^(?:https://github\.com/)?(?<r>[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}?)(?:\.git)?/?$", RegexOptions.CultureInvariant);
+
+        /// <summary>«propietario/repositorio» (o su dirección de GitHub), o una carpeta absoluta (C:\…, \\servidor\…). Si no, se informa.</summary>
+        void SetVersionSource(string value)
+        {
+            string v = (value ?? "").Trim();
+            var m = GitHubRepo.Match(v);
+            if (m.Success && v.IndexOf('\\') < 0) { VersionSource = m.Groups["r"].Value; return; }
+            bool folder = v.StartsWith(@"\\", StringComparison.Ordinal) || (v.Length >= 3 && char.IsLetter(v[0]) && v[1] == ':' && v[2] == '\\');
+            if (folder && v.IndexOf("..", StringComparison.Ordinal) < 0 && v.Length <= 260) { VersionSource = v; return; }
+            Problems.Add("fuenteVersiones tiene que ser «propietario/repositorio» de GitHub, su dirección https://github.com/…, o una carpeta (\\\\servidor\\carpeta).");
         }
 
         void AddPattern(List<string> list, string pattern, string field)
@@ -234,12 +260,15 @@ namespace Actualizador.Core.Security
                 any |= RegBool(get, "ExigirPuntoDeRestauracion", ref RequireRestorePoint);
                 any |= RegBool(get, "ExigirAdministrador", ref RequireAdministrator);
                 any |= RegBool(get, "BloquearOpciones", ref LockSettings);
+                any |= RegBool(get, "ExigirFirmaVersiones", ref RequireSignedVersions);
                 var blocked = get("Bloquear") as string[];
                 if (blocked != null) { any = true; Blocked.Clear(); foreach (string b in blocked) AddPattern(Blocked, b, "Bloquear"); }
                 var pubs = get("EditoresPermitidos") as string[];
                 if (pubs != null) { any = true; AllowedPublishers.Clear(); foreach (string b in pubs) AddPattern(AllowedPublishers, b, "EditoresPermitidos"); }
                 var url = get("CatalogoFuentesUrl") as string;
                 if (!string.IsNullOrEmpty(url)) { any = true; SetCatalogUrl(url); }
+                var versions = get("FuenteVersiones") as string;
+                if (!string.IsNullOrEmpty(versions)) { any = true; SetVersionSource(versions); }
                 return any || key != null;
             }
             finally { if (key != null) key.Dispose(); }
@@ -303,6 +332,8 @@ namespace Actualizador.Core.Security
             if (RequireAdministrator) parts.Add("sólo administradores instalan");
             if (LockSettings) parts.Add("opciones bloqueadas");
             if (!string.IsNullOrEmpty(SourcesCatalogUrl)) parts.Add("catálogo de fuentes: " + SourcesCatalogUrl);
+            if (!string.IsNullOrEmpty(VersionSource)) parts.Add("versiones nuevas de Actualizador: " + VersionSource);
+            if (RequireSignedVersions) parts.Add("Actualizador se actualiza solo sólo con versiones firmadas");
             return "Política de la empresa (" + Origin + "): " + string.Join("; ", parts.ToArray()) + "." + problems;
         }
     }

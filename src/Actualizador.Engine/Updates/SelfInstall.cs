@@ -72,8 +72,19 @@ namespace Actualizador.Updates
         {
             error = null;
             if (r == null || !r.CanInstall) { error = "no hay una entrega para instalar sola"; return null; }
+            // 2.0.60 (auditoría): lo leído de version_nueva.json (que puede escribir cualquier programa de la cuenta sin elevar) sólo sirve
+            // para avisar. Antes de bajar nada se vuelve a consultar la fuente, y se instala lo que diga la consulta nueva.
+            if (r.FromCache)
+            {
+                if (report != null) report("Comprobando la versión nueva de Actualizador…");
+                var fresh = SelfUpdate.Check(r.Source, AppInfo.Version, portable);
+                if (fresh.Error != null) { error = "no se pudo volver a consultar la versión nueva (" + fresh.Error + ")"; return null; }
+                if (!fresh.CanInstall) { error = fresh.Newer ? "la versión nueva no se puede instalar sola" + (fresh.SignatureProblem.Length > 0 ? ": " + fresh.SignatureProblem : "") : "ya no hay una versión más nueva publicada"; return null; }
+                r = fresh;
+            }
             Uri u;
             if (!Uri.TryCreate(r.AssetUrl, UriKind.Absolute, out u) || !GitHubRules.IsDownload(u)) { error = "la entrega no está en GitHub (" + r.AssetUrl + ")"; return null; }
+            if (r.Source.Length > 0 && !SelfUpdate.AssetBelongsTo(r.AssetUrl, r.Source)) { error = "la entrega no es del proyecto que se consultó (" + r.Source + "): no se instala"; return null; }
             string dir = null;
             bool keep = false;
             try
@@ -89,7 +100,7 @@ namespace Actualizador.Updates
                 { error = "el SHA-256 de lo bajado no coincide con el publicado: no se instala"; return null; }
                 // 2.0.46: con claves de firma en el programa, la firma se vuelve a bajar y verificar contra lo bajado (no contra lo que
                 // dice version_nueva.json): sin una firma válida de esa versión, de ese archivo y de ese contenido, no se instala nada.
-                if (Actualizador.Core.Security.VersionSignature.Required)
+                if (SelfUpdate.SignatureNeeded)
                 {
                     string why;
                     string asset = r.AssetName.Length > 0 ? r.AssetName : SelfUpdate.AssetNameFor(r.Latest, portable);
@@ -262,6 +273,9 @@ namespace Actualizador.Updates
             string date, logFile;
             if (!MachineMemory.TryGet(memory, Key(version), out date, out logFile) || string.IsNullOrEmpty(logFile)) return null;
             if (!VersionUtil.IsNewer(version, current)) return null;       // quedó: se está usando esa (o una más nueva)
+            // 2.0.60 (auditoría): la memoria del equipo la puede escribir un programa sin elevar; sólo se lee un registro con el nombre y en
+            // el lugar donde lo deja Launch, no cualquier archivo que diga ahí.
+            if (!IsOwnLog(logFile)) return null;
             string code = (ReadText(ResultFile(logFile)) ?? "").Trim();
             string log = ReadText(logFile) ?? "";
             string last = "";
@@ -269,6 +283,21 @@ namespace Actualizador.Updates
             string why = code.Length == 0 ? "el instalador no terminó (el equipo se apagó o se cerró la sesión)" : "el instalador terminó con el código " + code;
             return "El " + MachineMemory.ShowDate(date) + " se intentó instalar sola la " + version + " y no quedó: " + why +
                    (last.Length > 0 ? " («" + Fmt.Truncate(last, 160) + "»)" : "") + ". Registro: " + logFile;
+        }
+
+        /// <summary>
+        /// 2.0.60: ¿es el registro que deja <see cref="Launch(string, string)"/>? «instalacion-automatica.log» en una carpeta «Actualizador-…»
+        /// (la privada de la descarga), sin «..». Público para las pruebas.
+        /// </summary>
+        public static bool IsOwnLog(string logFile)
+        {
+            string f = (logFile ?? "").Replace('/', '\\');
+            if (f.Length == 0 || f.IndexOf(@"\..", StringComparison.Ordinal) >= 0 || f.IndexOf(':', 2) >= 0) return false;
+            int slash = f.LastIndexOf('\\');
+            if (slash <= 0 || !f.Substring(slash + 1).Equals("instalacion-automatica.log", StringComparison.OrdinalIgnoreCase)) return false;
+            string dir = f.Substring(0, slash);
+            string leaf = dir.Substring(dir.LastIndexOf('\\') + 1);
+            return leaf.StartsWith("Actualizador-", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
@@ -301,6 +330,9 @@ namespace Actualizador.Updates
                 psi.CreateNoWindow = true;
                 psi.WindowStyle = ProcessWindowStyle.Hidden;
                 psi.WorkingDirectory = SafePaths.System32;
+                // 2.0.60 (auditoría): el guion corre elevado y abre PowerShell (.NET Framework) y el instalador: sin las variables que permiten
+                // cargar código ajeno (COR_PROFILER…) y con las carpetas del sistema tomadas de HKLM, no de lo que defina la cuenta.
+                ProcessRunner.SanitizeEnvironment(psi);
                 using (Process.Start(psi)) { }
                 if (!string.IsNullOrEmpty(version)) MachineMemory.Put(Key(version), log);
                 Log.Info("Actualización automática: se instala la entrega de " + stagedDir + " (registro: " + log + ")");

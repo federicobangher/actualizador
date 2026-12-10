@@ -1,3 +1,50 @@
+# Auditoría de Actualizador (2.0.60, 10/12/2026)
+
+Alcance: el código completo de la 2.0.59 (5 proyectos, unas 43 000 líneas sin las pruebas), los guiones de instalación y publicación y el
+trabajo de GitHub, con foco en uso empresarial. Línea base: compila sin advertencias y pasan las 5084 pruebas; analizadores de .NET con
+todas las reglas (sin hallazgos nuevos respecto de la auditoría de la 2.0.23).
+
+## Seguridad
+
+Hilo común: la ventana es `requireAdministrator`, pero lee de `%LOCALAPPDATA%\Actualizador` (o `Datos` en la portable), que puede escribir
+cualquier proceso de la misma cuenta SIN elevar. Todo lo que de ahí decide qué se ejecuta elevado es un camino de escalada de privilegios.
+
+| # | Gravedad | Riesgo | Arreglo |
+|---|---|---|---|
+| 1 | Crítica | `version_nueva.json`: con `archivo` = entrega de OTRO proyecto de GitHub y su `sha256`, al abrir Actualizador la bajaba, «verificaba» contra ese mismo SHA-256 e instalaba (con `res\claves-de-firma.txt` vacío no hay firma propia que lo frene) | Lo guardado sólo avisa (`Result.FromCache`); `SelfInstall.Stage` vuelve a consultar y exige `SelfUpdate.AssetBelongsTo` |
+| 2 | Crítica | `opciones.json` → `fuenteVersiones`: un proyecto propio de GitHub y la ventana se «actualizaba» con él | `SettingsSeal` (HMAC-SHA256, clave sólo de administradores): sin sello válido, ese valor y `catalogoFuentes` se descartan y se avisa |
+| 3 | Alta | `fuentes.json` → página «oficial» de un programa sin firma → instalador sin firma ejecutado como administrador (`UnsignedSiteVerdict`) | Sin sello, `VendorProvider.UntrustedPageVerdict` lo rechaza como administrador (con firma, lo de siempre) |
+| 4 | Alta | Consultas guardadas en `%LOCALAPPDATA%\…\cache`: búsqueda de winget → otro paquete; Catálogo de Microsoft Update → otro controlador (p. ej. uno firmado pero vulnerable) | Elevado, `C:\Windows\Temp\Actualizador-consultas` con `ProtectedMachineDirectory` (como GitHub en la 2.0.50) |
+| 5 | Media | `fuentes-oficiales.json` sin control: interruptores con valores a un instalador firmado (`/LOADINF=`, `TRANSFORMS=`) | Sin sello ni Program Files: `SourceCatalog.IsPlainSwitches` |
+| 6 | Alta | Variables de la cuenta (`HKCU\Environment`) heredadas por lo que se abre elevado: `COR_PROFILER` en el PowerShell del desinstalador (ShellExecute, sin entorno propio) y del guion de la actualización sola (`SelfInstall.Launch` no limpiaba el entorno); `%ProgramFiles%` en instaladores | `ProcessRunner.SanitizeCurrentProcessEnvironment` al arrancar elevado; `SanitizeEnvironment` fija también Program Files / ProgramData de HKLM; `Launch` lo usa; `StartupHookSupport=false` |
+| 7 | Alta | `Install-Actualizador.ps1` (elevado): `$env:ProgramFiles`/`$env:ProgramData`/`$env:PUBLIC` redefinibles por el usuario; respaldo `.reg` en `%TEMP%` que se importaba como administrador al volver atrás | Carpetas de HKLM (`Get-CarpetaSistema`, vista de 64 bits); respaldo en memoria (`Get-/Set-ValoresClave`) |
+| 8 | Baja | `SelfInstall.PreviousFailure` leía y mostraba la última línea de cualquier archivo que dijera la memoria del equipo | `IsOwnLog` |
+| 9 | Proceso | Sin claves de firma propia, una cuenta de GitHub comprometida llega sola a todos los equipos | Se anota al abrir; política `exigirFirmaVersiones`; recomendación: ejecutar `Firmar.cmd` una vez |
+
+Límite que no se puede cerrar desde el programa: un proceso del mismo administrador puede definir `CORECLR_PROFILER` antes de que se abra la
+ventana (el runtime lo lee antes del código propio). Se documenta la recomendación de cuentas estándar para los usuarios (docs/SEGURIDAD.md).
+
+## Errores
+
+| # | Síntoma | Causa | Arreglo |
+|---|---|---|---|
+| 1 | La revisión programada nunca decía que había una versión nueva de Actualizador | `Actualizador.Aviso` pasaba la opción tal cual (vacía) a `SelfUpdate.CheckIfDue`, que con una fuente vacía no consulta; la ventana usa `EffectiveSource` desde la 2.0.32 | `EffectiveSource` también en el aviso |
+
+## Revisado sin cambios
+
+Descargas (`Http.Send`: cada salto validado, HTTPS, tamaños acotados), descompresión de entregas (rutas, «:», tamaño), carpetas privadas de
+descarga, verificación de firmas (`CheckSignature`: firmante de lo instalado sólo desde lugares que no escribe un usuario común), firma
+propia (`VersionSignature`: RSA ≥ 3072, el texto firmado ata archivo, versión y SHA-256), política (`AclGuard`), registro de cambios con
+HMAC encadenado, limpieza del registro (sólo claves `…\Uninstall\<clave>` con respaldo y `pnputil` sin forzar), tarea programada (XML
+escapado, `LeastPrivilege`), funciones nativas sólo de System32, `ProcessRunner` (plazos, árbol de procesos, salida acotada), trabajo de
+GitHub (acciones fijadas por commit, `persist-credentials: false`). Rendimiento: las ~200 expresiones compiladas cuestan unos 50 ms al
+arrancar; no se justifica cambiarlas.
+
+Pendiente (requiere Windows): ejecutar la suite en Windows (`build\Build.ps1`) y el análisis de sintaxis de los .ps1 con Windows
+PowerShell 5.1 (lo hace el trabajo de GitHub antes de publicar).
+
+---
+
 # Auditoría de Actualizador (2.0.50, 28/11/2026)
 
 Alcance: todo lo cambiado desde la auditoría de la 2.0.44 (2.0.45 a 2.0.50) y el diagnóstico del 28/11/2026 21:21 (Pc1).

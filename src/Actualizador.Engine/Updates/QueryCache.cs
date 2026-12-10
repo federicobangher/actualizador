@@ -35,7 +35,24 @@ namespace Actualizador.Updates
         readonly Dictionary<string, KeyValuePair<DateTime, string>> items = new Dictionary<string, KeyValuePair<DateTime, string>>(StringComparer.OrdinalIgnoreCase);
         bool dirty;
 
-        public static string Directory { get { return DirectoryForTests ?? Path.Combine(AppInfo.DataDirectory, "cache"); } }
+        /// <summary>
+        /// Dónde se guardan las consultas. 2.0.60 (auditoría): elevado, en C:\Windows\Temp\Actualizador-consultas, que sólo pueden escribir SYSTEM y
+        /// Administradores (como las de GitHub desde la 2.0.50). En %LOCALAPPDATA% cualquier programa de la cuenta sin elevar podía «guardar»
+        /// una búsqueda de winget que hiciera corresponder un programa instalado con OTRO paquete, o un resultado del Catálogo de Microsoft
+        /// Update con otro controlador, y Actualizador, elevado, los instalaba. null si no se puede asegurar: no se guarda nada.
+        /// </summary>
+        public static string Directory
+        {
+            get
+            {
+                if (DirectoryForTests != null) return DirectoryForTests;
+                if (SafePaths.Elevated) return SafePaths.ProtectedMachineDirectory(ProtectedName);
+                return Path.Combine(AppInfo.DataDirectory, "cache");
+            }
+        }
+
+        /// <summary>2.0.60: la carpeta protegida de las consultas guardadas elevado (en C:\Windows\Temp).</summary>
+        public const string ProtectedName = "Actualizador-consultas";
 
         /// <summary>
         /// 2.0.16: lo que se recuerda de ESTE equipo (no respuestas de un catálogo): va con los datos del equipo, fuera de «cache».
@@ -47,7 +64,8 @@ namespace Actualizador.Updates
 
         QueryCache(string directory, string name, TimeSpan life, string dataRoot)
         {
-            this.path = Path.Combine(directory, name + ".json");
+            // 2.0.60: sin carpeta segura, en memoria (no se lee ni se guarda nada).
+            this.path = directory != null ? Path.Combine(directory, name + ".json") : null;
             this.life = life;
             this.dataRoot = dataRoot;
         }
@@ -55,8 +73,9 @@ namespace Actualizador.Updates
         /// <summary>Lee el archivo (sin errores: si no se puede, empieza vacío).</summary>
         public static QueryCache Open(string name, TimeSpan life)
         {
-            var c = new QueryCache(Directory, name, life, AppInfo.DataDirectory);
-            c.Read(c.path, name);
+            string dir = Directory;
+            var c = new QueryCache(dir, name, life, DirectoryForTests == null && !SafePaths.Elevated ? AppInfo.DataDirectory : null);
+            if (c.path != null) c.Read(c.path, name);
             return c;
         }
 
@@ -71,7 +90,8 @@ namespace Actualizador.Updates
             if (!c.Read(c.path, name) && (DirectoryForTests != null || !AppInfo.IsPortable))
             {
                 // Lo que dejó la versión anterior: se lee una vez y queda marcado para guardarse en el lugar nuevo.
-                if (c.Read(Path.Combine(Directory, name + ".json"), name) && c.items.Count > 0) c.dirty = true;
+                string old = Directory;
+                if (old != null && c.Read(Path.Combine(old, name + ".json"), name) && c.items.Count > 0) c.dirty = true;
             }
             return c;
         }
@@ -129,6 +149,7 @@ namespace Actualizador.Updates
         public void Save()
         {
             List<KeyValuePair<string, KeyValuePair<DateTime, string>>> list;
+            if (path == null) return;
             lock (items)
             {
                 if (!dirty) return;
@@ -165,10 +186,25 @@ namespace Actualizador.Updates
         public static int Clear()
         {
             int n = 0;
+            // 2.0.60: también las que guardó una versión anterior (o este programa sin elevar) en %LOCALAPPDATA%.
+            var dirs = new List<string>();
+            if (Directory != null) dirs.Add(Directory);
+            if (DirectoryForTests == null)
+            {
+                string user = Path.Combine(AppInfo.DataDirectory, "cache");
+                if (!dirs.Exists(delegate(string d) { return string.Equals(d, user, StringComparison.OrdinalIgnoreCase); }) && SafePaths.SafeForElevatedWrite(user)) dirs.Add(user);
+            }
+            foreach (string dir in dirs) n += ClearFolder(dir);
+            return n;
+        }
+
+        static int ClearFolder(string dir)
+        {
+            int n = 0;
             try
             {
-                if (!System.IO.Directory.Exists(Directory)) return 0;
-                foreach (string f in System.IO.Directory.GetFiles(Directory, "*.json"))
+                if (!System.IO.Directory.Exists(dir)) return 0;
+                foreach (string f in System.IO.Directory.GetFiles(dir, "*.json"))
                 {
                     try
                     {

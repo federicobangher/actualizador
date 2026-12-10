@@ -75,6 +75,7 @@ namespace Actualizador.Cli
         {
             try { Console.OutputEncoding = new UTF8Encoding(false); } catch { }
             Log.Init(AppInfo.LogDirectory, "cli");
+            if (ProcessRunner.RemovedAtStartup != null) Log.Warn(ProcessRunner.RemovedAtStartup);
             if (AppInfo.PortableNote != null) Log.Warn(AppInfo.PortableNote);
             TextEncodings.EnsureRegistered();   // páginas de códigos de Windows (850, 1252…) en .NET 8
             Args a;

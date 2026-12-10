@@ -1,7 +1,7 @@
 <Project>
   <!-- Opciones comunes de todos los proyectos de Actualizador. -->
   <PropertyGroup>
-    <Version>2.0.59</Version>
+    <Version>2.0.60</Version>
     <Company>Federico Bangher</Company>
     <Authors>Federico Bangher</Authors>
     <Product>Actualizador</Product>
@@ -19,6 +19,9 @@
     <InvariantGlobalization>false</InvariantGlobalization>
     <!-- 2.0.57 (equipos viejos): sin el hilo de recolección en segundo plano; menos memoria e hilos (el programa maneja poca memoria). -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <!-- 2.0.60 (auditoría): .NET no carga «ganchos de inicio» (DOTNET_STARTUP_HOOKS): una variable que un programa sin privilegios puede
+         definir en la cuenta y que haría que la ventana, que corre como administrador, cargue su DLL antes que nada. -->
+    <StartupHookSupport>false</StartupHookSupport>
   </PropertyGroup>
 
   <!--

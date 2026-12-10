@@ -39,8 +39,39 @@ namespace Actualizador.Updates
             /// </summary>
             public bool SignatureOk;
             public string SignatureProblem = "";
+            /// <summary>2.0.60: la fuente consultada (la de <see cref="EffectiveSource"/>).</summary>
+            public string Source = "";
+            /// <summary>
+            /// 2.0.60 (auditoría): el resultado se leyó de version_nueva.json, un archivo que puede escribir cualquier programa de la cuenta sin
+            /// elevar. Sirve para avisar; antes de instalar se vuelve a consultar (ver <see cref="SelfInstall.Stage(Result, bool, Action{string}, out string)"/>).
+            /// </summary>
+            public bool FromCache;
             /// <summary>2.0.32: se puede instalar sola: GitHub publica la entrega .zip con su SHA-256 (2.0.46: y firmada, si hace falta).</summary>
-            public bool CanInstall { get { return Newer && AssetUrl.Length > 0 && AssetSha256.Length == 64 && (SignatureOk || !VersionSignature.Required); } }
+            public bool CanInstall { get { return Newer && AssetUrl.Length > 0 && AssetSha256.Length == 64 && (SignatureOk || !SignatureNeeded); } }
+        }
+
+        /// <summary>
+        /// ¿Hace falta la firma propia para instalarse sola? Sí si el programa trae claves de firma (2.0.46) o si la política de la empresa lo
+        /// exige (2.0.60, «exigirFirmaVersiones»: sin claves, entonces, sólo se avisa).
+        /// </summary>
+        public static bool SignatureNeeded
+        {
+            get { return VersionSignature.Required || CurrentPolicy.RequireSignedVersions; }
+        }
+
+        static Policy CurrentPolicy { get { return UpdateManager.PolicyForTests ?? Policy.Current; } }
+
+        /// <summary>
+        /// 2.0.60 (auditoría): la entrega está en «github.com/&lt;repo&gt;/releases/download/…» del mismo proyecto que se consultó. Lo que diga un
+        /// archivo guardado no alcanza para bajar e instalar algo de otro proyecto.
+        /// </summary>
+        public static bool AssetBelongsTo(string assetUrl, string source)
+        {
+            string repo;
+            if (Classify(source, out repo) != SourceKind.GitHub) return false;
+            Uri u;
+            if (!Uri.TryCreate(assetUrl ?? "", UriKind.Absolute, out u) || u.Scheme != Uri.UriSchemeHttps || !u.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)) return false;
+            return u.AbsolutePath.StartsWith("/" + repo + "/releases/download/", StringComparison.OrdinalIgnoreCase) && u.AbsolutePath.IndexOf("/../", StringComparison.Ordinal) < 0;
         }
 
         /// <summary>
@@ -50,10 +81,16 @@ namespace Actualizador.Updates
         /// </summary>
         public const string DefaultSource = "federicobangher/actualizador";
 
-        /// <summary>La fuente que se usa: la de Opciones o, vacía, <see cref="DefaultSource"/>.</summary>
+        /// <summary>
+        /// La fuente que se usa: la de la política de la empresa (2.0.60); si no, la de Opciones (salvo con las opciones bloqueadas por la
+        /// política) o, vacía, <see cref="DefaultSource"/>.
+        /// </summary>
         public static string EffectiveSource(string configured)
         {
+            var policy = CurrentPolicy;
+            if (policy != null && !string.IsNullOrEmpty(policy.VersionSource)) return policy.VersionSource;
             string s = (configured ?? "").Trim();
+            if (policy != null && policy.LockSettings) s = "";
             return s.Length > 0 ? s : DefaultSource;
         }
 
@@ -211,6 +248,7 @@ namespace Actualizador.Updates
         {
             var r = new Result();
             r.Checked = DateTime.Now;
+            r.Source = (source ?? "").Trim();
             string value;
             var kind = Classify(source, out value);
             try
@@ -236,7 +274,7 @@ namespace Actualizador.Updates
                         if (h.Success) { r.AssetUrl = assetUrl; r.AssetName = asset; r.AssetSha256 = h.Groups["h"].Value.ToLowerInvariant(); }
                     }
                     catch (Exception ex) { Log.Info("Versión nueva: sin " + asset + ".sha256 (" + Http.Describe(ex) + "): sólo se avisa"); }
-                    if (r.AssetSha256.Length == 64 && VersionSignature.Required && VersionUtil.IsNewer(r.Latest, current))
+                    if (r.AssetSha256.Length == 64 && SignatureNeeded && VersionUtil.IsNewer(r.Latest, current))
                     {
                         string why;
                         r.SignatureOk = CheckSignature(assetUrl, asset, r.Latest, r.AssetSha256, out why);
@@ -315,6 +353,8 @@ namespace Actualizador.Updates
                 // 2.0.37 a mano, durante una hora habría intentado instalarse con esa (y fallado). Y recién actualizada, se consulta enseguida.
                 if (!string.Equals(Json.Str(o, "consultadaPor") ?? "", Consultant, StringComparison.Ordinal)) return null;
                 var r = new Result();
+                r.FromCache = true;
+                r.Source = (source ?? "").Trim();
                 DateTime d;
                 if (!DateTime.TryParse(Json.Str(o, "fecha"), CultureInfo.InvariantCulture, DateTimeStyles.None, out d)) return null;
                 r.Checked = d;

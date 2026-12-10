@@ -31,6 +31,8 @@ Ver la política vigente: «Más › Ver la política de la empresa» o `Actuali
 | `exigirAdministrador` | `ExigirAdministrador` | bool / DWORD | no | Sólo se instala ejecutando como administrador |
 | `bloquearOpciones` | `BloquearOpciones` | bool / DWORD | no | El usuario no cambia fuentes ni catálogo en Opciones |
 | `catalogoFuentesUrl` | `CatalogoFuentesUrl` | texto https / REG_SZ | vacío | Catálogo de fuentes oficiales de la empresa (sólo `https://`) |
+| `fuenteVersiones` | `FuenteVersiones` | texto / REG_SZ | vacío (la de fábrica) | 2.0.60: dónde se publican las versiones nuevas de Actualizador para la empresa: `propietario/repositorio` de GitHub (o su dirección `https://github.com/…`) o una carpeta (`\\servidor\carpeta`). Manda sobre la de Opciones |
+| `exigirFirmaVersiones` | `ExigirFirmaVersiones` | bool / DWORD | no | 2.0.60: Actualizador se actualiza solo **únicamente** con versiones firmadas con la firma propia (`Firmar.cmd`) y verificadas con las claves compiladas en el programa; sin firma válida sólo avisa. Recomendado: protege de una cuenta de GitHub comprometida |
 
 ### Fuentes (`<id>`)
 
@@ -61,7 +63,8 @@ Los patrones comparan el texto **entero**, sin distinguir mayúsculas: `TeamView
   "permitirInstaladoresConVentana": false,
   "exigirPuntoDeRestauracion": true,
   "bloquearOpciones": true,
-  "catalogoFuentesUrl": "https://intranet.empresa.local/ti/fuentes-oficiales.json"
+  "catalogoFuentesUrl": "https://intranet.empresa.local/ti/fuentes-oficiales.json",
+  "exigirFirmaVersiones": true
 }
 ```
 

@@ -24,6 +24,7 @@ namespace Actualizador.Aviso
         {
             AppInfo.HardenProcess();
             Log.Init(AppInfo.LogDirectory, "aviso");
+            if (ProcessRunner.RemovedAtStartup != null) Log.Warn(ProcessRunner.RemovedAtStartup);
             TextEncodings.EnsureRegistered();   // páginas de códigos de Windows (850, 1252…) en .NET 8
             try
             {
@@ -54,7 +55,9 @@ namespace Actualizador.Aviso
             {
                 if (!first) { Log.Info("Revisión programada: ya hay otra en curso."); return 0; }
                 Log.Info("Revisión programada " + AppInfo.Version + " (" + (OsInfo.IsAdministrator() ? "como administrador" : "sin elevar") + ").");
-                string source = ReadOption("fuenteVersiones");
+                // 2.0.60: con la fuente de siempre si no se configuró otra (como la ventana desde la 2.0.32). Antes, sin nada configurado, la
+                // revisión programada nunca avisaba que había una versión nueva de Actualizador.
+                string source = SelfUpdate.EffectiveSource(ReadOption("fuenteVersiones"));
                 var options = new UpdateOptions();
                 options.QueryVendors = ReadOption("consultarFabricantes") != "false";
                 options.InstallWinget = ReadOption("instalarWinget") != "false";
@@ -103,8 +106,12 @@ namespace Actualizador.Aviso
             try
             {
                 string f = Path.Combine(AppInfo.DataDirectory, "opciones.json");
-                if (!File.Exists(f)) return null;
-                return Json.Str(Json.Parse(File.ReadAllText(f, Encoding.UTF8)), key);
+                bool trusted;
+                string text = Actualizador.Core.Security.SettingsSeal.ReadText(f, out trusted);
+                if (text == null) return null;
+                // 2.0.60 (auditoría): si esta revisión corriera elevada, lo que amplía la confianza sólo vale sellado (ver SettingsSeal).
+                if (!trusted && (key == "fuenteVersiones" || key == "catalogoFuentes")) return null;
+                return Json.Str(Json.Parse(text), key);
             }
             catch (Exception ex) { Log.Warn("Opciones: " + ex.Message); return null; }
         }

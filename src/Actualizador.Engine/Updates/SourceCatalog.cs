@@ -55,7 +55,7 @@ namespace Actualizador.Updates
                 foreach (string path in Paths())
                 {
                     string error;
-                    foreach (var c in Load(path, out error))
+                    foreach (var c in Load(path, IsTrustedLocation(path), out error))
                         if (ids.Add(c.Id)) list.Add(c);
                     if (error != null) Log.Warn("Catálogo de fuentes " + path + ": " + error);
                 }
@@ -69,15 +69,40 @@ namespace Actualizador.Updates
         {
             var sb = new StringBuilder();
             foreach (string p in Paths())
-            {
-                try { var fi = new FileInfo(p); sb.Append(p).Append(fi.Exists ? fi.LastWriteTimeUtc.Ticks + ":" + fi.Length : "-").Append('|'); }
-                catch { sb.Append(p).Append("?|"); }
-            }
+                foreach (string f in new[] { p, p + Actualizador.Core.Security.SettingsSeal.Extension })   // 2.0.60: también su sello
+                {
+                    try { var fi = new FileInfo(f); sb.Append(f).Append(fi.Exists ? fi.LastWriteTimeUtc.Ticks + ":" + fi.Length : "-").Append('|'); }
+                    catch { sb.Append(f).Append("?|"); }
+                }
             return sb.ToString();
+        }
+
+        /// <summary>Sólo para las pruebas: si una ruta es de confianza (null: los permisos y el sello reales).</summary>
+        internal static Func<string, bool> TrustedForTests;
+
+        /// <summary>
+        /// 2.0.60 (auditoría): ¿el archivo lo puede haber escrito un programa sin privilegios? Sin elevar no importa (todo es de confianza). Elevado
+        /// vale el de la carpeta del programa instalado (Program Files: sólo administradores) y el bajado de la dirección configurada, que
+        /// Actualizador guarda sellado (ver <see cref="Actualizador.Core.Security.SettingsSeal"/>). El de la portable o uno copiado a mano en
+        /// %LOCALAPPDATA% se usa igual, pero sus interruptores de instalación se limitan a los simples (ver <see cref="Entry(object, bool, out string)"/>).
+        /// </summary>
+        static bool IsTrustedLocation(string path)
+        {
+            if (TrustedForTests != null) return TrustedForTests(path);
+            if (!SafePaths.Elevated || string.IsNullOrEmpty(path) || !File.Exists(path)) return true;
+            if (Actualizador.Core.Security.AclGuard.IsAdminOnlyWritable(path)) return true;
+            try { return Actualizador.Core.Security.SettingsSeal.IsTrusted(path, File.ReadAllBytes(path)); }
+            catch { return false; }
         }
 
         /// <summary>Lee un archivo del catálogo. Las entradas inválidas se saltean (el motivo de la primera queda en <paramref name="error"/>).</summary>
         public static List<VendorCheck> Load(string path, out string error)
+        {
+            return Load(path, true, out error);
+        }
+
+        /// <summary>Como <see cref="Load(string, out string)"/>; <paramref name="trusted"/> false limita los interruptores (2.0.60).</summary>
+        public static List<VendorCheck> Load(string path, bool trusted, out string error)
         {
             error = null;
             var list = new List<VendorCheck>();
@@ -86,12 +111,17 @@ namespace Actualizador.Updates
                 if (string.IsNullOrEmpty(path) || !File.Exists(path)) return list;
                 var fi = new FileInfo(path);
                 if (fi.Length > 4 * 1024 * 1024) { error = "el archivo es demasiado grande"; return list; }
-                return Parse(File.ReadAllText(path, Encoding.UTF8), out error);
+                return Parse(File.ReadAllText(path, Encoding.UTF8), trusted, out error);
             }
             catch (Exception ex) { error = ex.Message; return list; }
         }
 
         public static List<VendorCheck> Parse(string json, out string error)
+        {
+            return Parse(json, true, out error);
+        }
+
+        public static List<VendorCheck> Parse(string json, bool trusted, out string error)
         {
             error = null;
             var list = new List<VendorCheck>();
@@ -102,7 +132,7 @@ namespace Actualizador.Updates
             {
                 if (list.Count >= MaxEntries) break;
                 string why;
-                var c = Entry(x, out why);
+                var c = Entry(x, trusted, out why);
                 if (c != null) list.Add(c);
                 else if (error == null) error = why;
             }
@@ -114,6 +144,21 @@ namespace Actualizador.Updates
 
         /// <summary>Una entrada del catálogo, o null con el motivo.</summary>
         public static VendorCheck Entry(object x, out string why)
+        {
+            return Entry(x, true, out why);
+        }
+
+        /// <summary>
+        /// 2.0.60 (auditoría): interruptores simples, sin valores ni rutas («/S», «/VERYSILENT», «--silent»). A un instalador firmado se le
+        /// pueden pasar cosas como «/LOADINF=…» o «TRANSFORMS=…» que le hacen ejecutar lo que diga otro archivo: de un catálogo que pudo
+        /// escribir un programa sin privilegios, elevado, sólo se aceptan éstos.
+        /// </summary>
+        static readonly Regex PlainSwitches = new Regex(@"^\s*(?:(?:/|--?)[A-Za-z][A-Za-z0-9_-]{0,30}\s*){0,8}$", RegexOptions.CultureInvariant);
+
+        public static bool IsPlainSwitches(string args) { return args != null && PlainSwitches.IsMatch(args); }
+
+        /// <summary>Una entrada del catálogo, o null con el motivo. <paramref name="trusted"/> false: interruptores sólo simples (2.0.60).</summary>
+        public static VendorCheck Entry(object x, bool trusted, out string why)
         {
             why = null;
             string id = (Json.Str(x, "id") ?? "").Trim().ToLowerInvariant();
@@ -169,7 +214,10 @@ namespace Actualizador.Updates
             if (silent != null)
             {
                 if (!InstallerRules.IsSafeArgs(silent)) { why = id + ": «silencioso» tiene caracteres no permitidos"; return null; }
-                c.SilentArgs = silent;
+                if (!trusted && !IsPlainSwitches(silent))
+                    Log.Warn("Catálogo de fuentes: " + id + ": «silencioso» con valores («" + Fmt.Truncate(silent, 60) + "») sólo vale en un catálogo que guardó " +
+                             "Actualizador o en el de la empresa; se usan los interruptores comunes del tipo de instalador");
+                else c.SilentArgs = silent;
             }
             var procs = new List<string>();
             foreach (object p in Json.List(x, "procesos"))
@@ -200,13 +248,15 @@ namespace Actualizador.Updates
             try
             {
                 var fi = new FileInfo(LocalPath);
-                if (fi.Exists && DateTime.UtcNow - fi.LastWriteTimeUtc < TimeSpan.FromHours(12)) return null;
+                // 2.0.60: elevado, uno sin sello (lo bajó la revisión programada sin elevar, o lo dejó otro programa) se vuelve a bajar ya.
+                if (fi.Exists && DateTime.UtcNow - fi.LastWriteTimeUtc < TimeSpan.FromHours(12) && IsTrustedLocation(LocalPath)) return null;
                 string json = Http.GetString(u, 30000, delegate(Uri x) { return x.Scheme == Uri.UriSchemeHttps && SiteVersions.IsPublicPage(x); }, "application/json");
                 string error;
                 var entries = Parse(json, out error);
                 if (entries.Count == 0) return "El catálogo de fuentes de " + parsed.Host + " no tiene entradas válidas" + (error != null ? " (" + error + ")" : "") + ": se sigue con el anterior.";
                 if (!SafePaths.EnsureDataDirectory(AppInfo.DataDirectory)) return null;
-                AtomicFile.WriteAllText(LocalPath, json, new UTF8Encoding(false));
+                // 2.0.60: sellado (elevado). La dirección es de confianza: la de la política o la de opciones.json con su sello (ver GuiSettings).
+                Actualizador.Core.Security.SettingsSeal.WriteText(LocalPath, json);
                 return "Catálogo de fuentes oficiales actualizado desde " + parsed.Host + ": " + Fmt.Plural(entries.Count, "programa", "programas") + ".";
             }
             catch (Exception ex) { return "No se pudo bajar el catálogo de fuentes de " + parsed.Host + ": " + Http.Describe(ex) + ". Se usa el anterior."; }

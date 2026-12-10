@@ -98,6 +98,53 @@ namespace Actualizador.Core
         }
 
         /// <summary>
+        /// 2.0.60 (auditoría): las variables de entorno con carpetas del sistema (Program Files, Common Files, ProgramData), tomadas de HKLM y
+        /// no de las que hereda el proceso: un usuario común puede redefinirlas en HKCU\Environment, y un instalador elevado que arma rutas con
+        /// %ProgramFiles% instalaría (y después ejecutaría como administrador) en una carpeta suya. Sólo las que se pudieron leer y existen.
+        /// </summary>
+        public static Dictionary<string, string> SystemFolderVariables()
+        {
+            // Se leen una vez por ejecución (cada proceso que se lanza las usa) y se devuelve una copia.
+            var cached = systemFolders;
+            if (cached == null) systemFolders = cached = ReadSystemFolderVariables();
+            return new Dictionary<string, string>(cached, StringComparer.OrdinalIgnoreCase);
+        }
+
+        static Dictionary<string, string> systemFolders;
+
+        static Dictionary<string, string> ReadSystemFolderVariables()
+        {
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                using (var k = Reg.Open(RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion", Reg.Native))
+                {
+                    if (k != null)
+                    {
+                        AddFolder(d, "ProgramFiles", Reg.Str(k, "ProgramFilesDir"));
+                        AddFolder(d, "ProgramW6432", Reg.Str(k, "ProgramW6432Dir"));
+                        AddFolder(d, "ProgramFiles(x86)", Reg.Str(k, "ProgramFilesDir (x86)"));
+                        AddFolder(d, "CommonProgramFiles", Reg.Str(k, "CommonFilesDir"));
+                        AddFolder(d, "CommonProgramW6432", Reg.Str(k, "CommonW6432Dir"));
+                        AddFolder(d, "CommonProgramFiles(x86)", Reg.Str(k, "CommonFilesDir (x86)"));
+                    }
+                }
+            }
+            catch (Exception qx) { Log.Quiet("Carpetas del sistema del registro", qx); }
+            string pd = ProgramData;
+            if (pd != null) { AddFolder(d, "ProgramData", pd); AddFolder(d, "ALLUSERSPROFILE", pd); }
+            return d;
+        }
+
+        static void AddFolder(Dictionary<string, string> d, string name, string value)
+        {
+            string v = (value ?? "").Trim().TrimEnd('\\');
+            if (v.Length < 3 || v.IndexOf('%') >= 0 || NormalizePath(v) == null) return;
+            try { if (!Directory.Exists(v)) return; } catch { return; }
+            d[name] = v;
+        }
+
+        /// <summary>
         /// Crea (si hace falta) una carpeta de datos del programa y dice si se puede escribir ahí. Elevado, se
         /// controla que no haya un enlace (junction) ANTES de crearla y otra vez después: crear carpetas a
         /// través de un enlace ya es escribir en otro lado. Antes cuatro lugares (opciones, estado de la

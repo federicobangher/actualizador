@@ -56,6 +56,10 @@ semanal --dia viernes --hora 12:30`). Busca sin instalar nada y avisa junto al r
 - **Trazabilidad**: cada búsqueda e instalación va al Visor de eventos (Aplicación, origen `Actualizador`) y a un
   registro de cambios con HMAC encadenado que detecta borrados o ediciones → [docs/SEGURIDAD.md](docs/SEGURIDAD.md)
 - **Instalación verificada**: `Instalar.cmd` comprueba el SHA-256 de cada archivo (y la firma, con `-ExigirFirma`).
+- **Configuración sellada** (2.0.60): lo que la ventana (elevada) lee de la carpeta del usuario y decide qué se ejecuta —dónde se publican
+  las versiones nuevas, el catálogo de fuentes, las páginas indicadas a mano— sólo vale si lo guardó Actualizador (HMAC con una clave que
+  sólo leen los administradores). La política puede fijar `fuenteVersiones` y exigir la firma propia (`exigirFirmaVersiones`) →
+  [docs/SEGURIDAD.md](docs/SEGURIDAD.md)
 
 ## Compilar
 
@@ -66,7 +70,7 @@ Con el código fuente, `Instalar.cmd` en un equipo sin el SDK baja esa misma ver
 ```
 powershell -ExecutionPolicy Bypass -File build\Build.ps1         # compila y corre las pruebas
 powershell -ExecutionPolicy Bypass -File build\Publish.ps1       # publish\Actualizador (con .NET adentro)
-powershell -ExecutionPolicy Bypass -File build\Empaquetar.ps1    # dist\Actualizador-2.0.59.7z para los equipos (.zip sin 7-Zip)
+powershell -ExecutionPolicy Bypass -File build\Empaquetar.ps1    # dist\Actualizador-2.0.60.7z para los equipos (.zip sin 7-Zip)
 Instalar.cmd                                                     # publica (si hace falta) e instala en este equipo
 Instalar.cmd /quitar                                             # desinstala (también: Configuración › Aplicaciones, o Más › Desinstalar)
 Publicar.cmd                                                     # publica esta versión en GitHub: los equipos se actualizan solos
@@ -90,7 +94,7 @@ Firma de código con un certificado comercial (Authenticode): `build\Publish.ps1
 Además de la que se instala, una que **no se instala**: para llevar en un pendrive y usar equipo por equipo.
 
 ```
-Portable.cmd                                                     # dist\Actualizador-2.0.59-portable.7z (o .zip sin 7-Zip)
+Portable.cmd                                                     # dist\Actualizador-2.0.60-portable.7z (o .zip sin 7-Zip)
 powershell -ExecutionPolicy Bypass -File build\EmpaquetarPortable.ps1 -CertificadoHuella <huella>   # firmada
 ```
 

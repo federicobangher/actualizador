@@ -25,6 +25,12 @@ namespace Actualizador.Updates
         public string InstallerUrl;
         /// <summary>El nombre del instalador trae la versión publicada: es el de esa versión.</summary>
         public bool InstallerHasVersion;
+        /// <summary>
+        /// 2.0.60 (auditoría): la página la indicó el usuario en un fuentes.json SIN el sello de Actualizador (ver <see cref="Actualizador.Core.Security.SettingsSeal"/>):
+        /// la pudo escribir cualquier programa de la cuenta sin elevar. Sirve para comparar versiones; elevado, nunca para aceptar un
+        /// instalador sin firma digital.
+        /// </summary>
+        public bool UntrustedUserPage;
     }
 
     /// <summary>
@@ -45,6 +51,15 @@ namespace Actualizador.Updates
     {
         public readonly Dictionary<string, string> ByName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public const int Max = 1000;
+        /// <summary>
+        /// 2.0.60 (auditoría): las páginas que NO confirmó Actualizador: las de un fuentes.json sin su sello (lo pudo escribir cualquier programa
+        /// de la cuenta sin elevar) y las que ya estaban así. Sirven para comparar versiones; elevado, nunca para instalar algo sin firma digital.
+        /// Se guardan aparte («sinConfirmar»), para que al guardar el archivo sellado no pasen a ser de confianza. Indicarla de nuevo la confirma.
+        /// </summary>
+        readonly HashSet<string> unconfirmed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>2.0.60: todas las páginas están confirmadas por Actualizador (o el proceso no está elevado).</summary>
+        public bool Trusted { get { return unconfirmed.Count == 0; } }
 
         public static string DefaultPath { get { return Path.Combine(AppInfo.DataDirectory, "fuentes.json"); } }
 
@@ -55,18 +70,30 @@ namespace Actualizador.Updates
             var l = new SourceList();
             try
             {
-                if (!File.Exists(path)) return l;
-                object o = Json.Parse(File.ReadAllText(path, Encoding.UTF8));
-                foreach (object x in Json.List(o, "fuentes"))
-                {
-                    string name = (Json.Str(x, "programa") ?? "").Trim();
-                    string url = Fmt.WebUrl(Json.Str(x, "pagina"));
-                    if (name.Length == 0 || name.Length > 300 || url == null || l.ByName.Count >= Max) continue;
-                    l.ByName[SiteVersions.ProgramKey(name)] = url;
-                }
+                bool trusted;
+                string text = Actualizador.Core.Security.SettingsSeal.ReadText(path, out trusted);
+                if (text == null) return l;
+                if (!trusted) Log.Info("Páginas oficiales indicadas (" + path + "): sin el sello de Actualizador; se usan para comparar, no para instalar algo sin firma digital.");
+                object o = Json.Parse(text);
+                l.Read(o, "fuentes", trusted);
+                l.Read(o, "sinConfirmar", false);
             }
             catch (Exception ex) { Log.Warn("No se pudo leer " + path + ": " + ex.Message); }
             return l;
+        }
+
+        void Read(object root, string list, bool confirmed)
+        {
+            foreach (object x in Json.List(root, list))
+            {
+                string name = (Json.Str(x, "programa") ?? "").Trim();
+                string url = Fmt.WebUrl(Json.Str(x, "pagina"));
+                if (name.Length == 0 || name.Length > 300 || url == null || ByName.Count >= Max) continue;
+                string key = SiteVersions.ProgramKey(name);
+                if (ByName.ContainsKey(key)) continue;
+                ByName[key] = url;
+                if (!confirmed) unconfirmed.Add(key);
+            }
         }
 
         /// <summary>La página indicada para el programa (por su nombre sin versión ni arquitectura), o null.</summary>
@@ -76,15 +103,22 @@ namespace Actualizador.Updates
             return ByName.TryGetValue(SiteVersions.ProgramKey(programName), out url) ? url : null;
         }
 
-        /// <summary>Guarda la página (o la quita, con null). false si la dirección no es una página web válida.</summary>
+        /// <summary>2.0.60: ¿la página de ese programa la confirmó Actualizador? (ver <see cref="Trusted"/>)</summary>
+        public bool IsConfirmed(string programName)
+        {
+            return !unconfirmed.Contains(SiteVersions.ProgramKey(programName));
+        }
+
+        /// <summary>Guarda la página (o la quita, con null). false si la dirección no es una página web válida. Indicada acá, queda confirmada.</summary>
         public bool Set(string programName, string url)
         {
             string key = SiteVersions.ProgramKey(programName);
             if (key.Length == 0) return false;
-            if (url == null) { ByName.Remove(key); return true; }
+            if (url == null) { ByName.Remove(key); unconfirmed.Remove(key); return true; }
             string u = Fmt.WebUrl(url);
             if (u == null) return false;
             ByName[key] = u;
+            unconfirmed.Remove(key);
             return true;
         }
 
@@ -96,16 +130,18 @@ namespace Actualizador.Updates
             {
                 if (!SafePaths.EnsureDataDirectory(Path.GetDirectoryName(path))) return false;
                 var items = new List<object>();
+                var pending = new List<object>();
                 foreach (var kv in ByName)
                 {
                     var d = new Dictionary<string, object>();
                     d["programa"] = kv.Key;
                     d["pagina"] = kv.Value;
-                    items.Add(d);
+                    (unconfirmed.Contains(kv.Key) ? pending : items).Add(d);
                 }
                 var root = new Dictionary<string, object>();
                 root["fuentes"] = items;
-                AtomicFile.WriteAllText(path, Json.Serialize(root, true), new UTF8Encoding(false));
+                if (pending.Count > 0) root["sinConfirmar"] = pending;
+                Actualizador.Core.Security.SettingsSeal.WriteText(path, Json.Serialize(root, true));
                 return true;
             }
             catch (Exception ex) { Log.Warn("No se pudo guardar " + path + ": " + ex.Message); return false; }
@@ -631,6 +667,7 @@ namespace Actualizador.Updates
                 if (lead != null && lead.Sha256.Length == 64) plan.InstallerSha256 = lead.Sha256;
                 plan.Latest = r.Latest;
                 plan.SitePage = r.Url;
+                plan.SitePageUntrusted = r.UntrustedUserPage;
                 plan.InstallDir = VendorProvider.InstallDirOf(p);
                 plan.Machine = !VendorProvider.IsPerUser(p);
                 plan.Arch = VendorProvider.ArchitectureOf(ctx, p);
@@ -725,7 +762,7 @@ namespace Actualizador.Updates
                                 bool mine = url.Equals(user.Find(job.Program.Name) ?? "", StringComparison.OrdinalIgnoreCase);
                                 var r = Evaluate(html, job.Program.Name, job.Program.Publisher, VersionUtil.Parse(job.Program.Version) != null ? job.Program.Version : job.Row.InstalledVersion,
                                                  job.Strict && !mine, mine, url);
-                                if (r != null) { r.Url = url; job.Reading = r; pageHtml = html; break; }
+                                if (r != null) { r.Url = url; r.UntrustedUserPage = mine && !user.IsConfirmed(job.Program.Name); job.Reading = r; pageHtml = html; break; }
                             }
                             catch (Exception ex) { job.Error = Http.Describe(ex); job.Transient = Http.IsTransient(ex); }
                         }

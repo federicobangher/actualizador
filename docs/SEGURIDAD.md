@@ -48,6 +48,31 @@ atacante —o un error— no pueda aprovecharlo.
 - Se instala en `C:\Program Files\Actualizador` (sólo administradores escriben). `%ProgramData%\Actualizador` se crea con
   dueño Administradores y sin herencia; su subcarpeta `auditoria` no la puede leer un usuario común.
 
+## Configuración que lee el programa elevado (2.0.60)
+
+La ventana corre siempre como administrador, pero sus datos están en `%LOCALAPPDATA%\Actualizador` (la portable, en `Datos`), que puede
+escribir **cualquier programa de la cuenta sin elevar**. Lo que de ahí decide qué se ejecuta como administrador ya no se cree a ciegas:
+
+| Dato | Riesgo (hasta la 2.0.59) | Control (2.0.60) |
+|---|---|---|
+| `opciones.json`: dónde se publican las versiones nuevas y catálogo de fuentes | Un programa sin privilegios ponía su propio proyecto de GitHub y Actualizador se «actualizaba» solo con lo que hubiera ahí, como administrador | **Sello**: al guardar, Actualizador elevado firma el archivo con HMAC-SHA256 (contenido, nombre del archivo y cuenta) con una clave al azar de `%ProgramData%\Actualizador\sello`, que sólo leen SYSTEM y Administradores. Sin sello válido esos dos valores no se usan (se avisa en la barra de estado); el resto de las opciones, sí |
+| `version_nueva.json` | Con una entrega de OTRO proyecto y su SHA-256, se bajaba y se instalaba sola | Sólo sirve para avisar: antes de bajar nada se vuelve a consultar la fuente y la entrega tiene que ser de `github.com/<ese proyecto>/releases/download/` |
+| `fuentes.json` (páginas indicadas a mano) | Indicaba una «página oficial» propia para un programa sin firma y su instalador sin firma corría como administrador | Se usa para comparar versiones; sin sello, como administrador nunca se ejecuta desde ahí un instalador **sin firma digital** (con firma vale lo de siempre: el mismo firmante que lo instalado) |
+| `fuentes-oficiales.json` (catálogo) | Interruptores con valores (`/LOADINF=`, `TRANSFORMS=`) que hacen que un instalador firmado ejecute lo que diga otro archivo | El de Program Files, el de la política y el bajado de una dirección de confianza (sellado) valen tal cual; uno sin sello sólo con interruptores simples (`/S`, `/VERYSILENT`, `--silent`) |
+| Consultas guardadas (búsquedas de winget, Catálogo de Microsoft Update) | Una búsqueda «guardada» hacía corresponder un programa con OTRO paquete de winget, o un controlador con otro | Elevado, en `C:\Windows\Temp\Actualizador-consultas`, que sólo escriben SYSTEM y Administradores (como las de GitHub desde la 2.0.50); si no se puede asegurar, no se guarda nada |
+| Variables de entorno de la cuenta (`HKCU\Environment`) | `COR_PROFILER`/`DOTNET_…` cargaban una DLL del usuario en el PowerShell elevado del desinstalador y de la actualización sola; `%ProgramFiles%`/`%ProgramData%` redefinidas llevaban la instalación a una carpeta del usuario | Al arrancar elevado, el entorno del propio proceso queda limpio (lo heredan también los que se abren con ShellExecute) y las carpetas del sistema salen de HKLM; `Install-`/`Uninstall-Actualizador.ps1` también las leen de HKLM. .NET no carga ganchos de inicio (`StartupHookSupport=false`) |
+| Respaldo de la entrada de «Aplicaciones» al reinstalar | Se exportaba a un `.reg` en `%TEMP%` y, si algo fallaba, se importaba como administrador (un programa sin privilegios podía cambiarlo antes) | Se guarda en memoria y se restaura valor por valor |
+
+**Límite conocido.** Un programa malicioso que ya corre con la cuenta de un administrador (con UAC) puede actuar sobre lo que ese administrador
+abra elevado; Windows no considera a UAC un límite de seguridad. Para equipos de la empresa, lo recomendado es que los usuarios trabajen con
+cuentas **estándar** y el técnico eleve con otra cuenta (la de administrador): ahí `%LOCALAPPDATA%` es la del técnico y nada de lo anterior
+queda al alcance del usuario.
+
+**Firma propia de las versiones.** Mientras `res\claves-de-firma.txt` no tenga una clave, cada equipo acepta una versión nueva con el SHA-256
+publicado en el mismo GitHub: alguien que entre a la cuenta de GitHub podría publicar una versión falsa y todos los equipos la instalarían
+solos. Se activa una sola vez con `Firmar.cmd` (crea la clave en tu PC, con contraseña, y sube sólo la pública); desde la versión que la trae
+compilada, sólo se instalan solas las versiones firmadas. Con la política `exigirFirmaVersiones` la empresa lo puede exigir siempre.
+
 ## Trazabilidad
 
 **Visor de eventos** (registro Aplicación, origen `Actualizador`):

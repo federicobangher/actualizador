@@ -1,5 +1,44 @@
 # Cambios
 
+## 2.0.60
+
+Auditoría completa de seguridad y robustez para uso empresarial (pedido del usuario, 10/12/2026: «que se pueda utilizar a nivel
+empresarial, con todas las normas de seguridad informática»). Detalle en docs/AUDITORIA.md y docs/SEGURIDAD.md.
+
+### Seguridad (escalada de privilegios desde un programa sin elevar)
+
+La ventana corre siempre como administrador, pero leía de `%LOCALAPPDATA%\Actualizador` (que cualquier programa de la cuenta puede
+escribir sin elevar) datos que deciden qué se ejecuta. Ahora:
+
+- **Actualización sola, crítico.** `version_nueva.json` sólo sirve para avisar: antes de bajar nada se vuelve a consultar la fuente, y la
+  entrega tiene que ser de `github.com/<el proyecto consultado>/releases/download/`. Antes, con una entrega de otro proyecto y su SHA-256
+  escritos en ese archivo, Actualizador la bajaba e instalaba como administrador al abrir.
+- **Opciones selladas.** Al guardar, `opciones.json` y `fuentes.json` quedan firmados con HMAC-SHA256 con una clave al azar que sólo leen
+  SYSTEM y Administradores (`%ProgramData%\Actualizador\sello`). Sin sello válido, «Dónde se publican las versiones nuevas» y el catálogo
+  de fuentes no se usan (lo dice la barra de estado: se vuelven a escribir en Opciones) y una página indicada a mano no sirve para instalar
+  algo **sin firma digital** como administrador. Para las opciones de siempre (tema, casillas) no cambia nada.
+- **Catálogo de fuentes sin sello:** sólo interruptores simples (`/S`, `/VERYSILENT`…); nunca `/LOADINF=`, `TRANSFORMS=` o rutas.
+- **Consultas guardadas** (búsquedas de winget, Catálogo de Microsoft Update): elevado, en `C:\Windows\Temp\Actualizador-consultas`,
+  que sólo escriben los administradores. La primera búsqueda después de actualizar tarda un poco más (no hay nada guardado todavía).
+- **Entorno limpio.** Al arrancar elevado se quitan del propio proceso las variables que cargan una DLL ajena (`COR_PROFILER`,
+  `DOTNET_…`, `__COMPAT_LAYER`) y las carpetas del sistema (Program Files, ProgramData) salen de HKLM: lo heredan el desinstalador, la
+  actualización sola y los instaladores. .NET no carga ganchos de inicio (`StartupHookSupport=false`).
+- **Instalar.cmd / Install-Actualizador.ps1:** Program Files, ProgramData y el Escritorio público salen de HKLM, no de `$env:`; la
+  entrada de «Aplicaciones» se respalda en memoria (antes, un `.reg` en `%TEMP%` que se importaba como administrador si algo fallaba).
+- La nota «ya se intentó instalar sola…» sólo lee el registro de la autoinstalación, no cualquier archivo que diga la memoria del equipo.
+- **Política nueva:** `fuenteVersiones` (dónde se publican las versiones para la empresa) y `exigirFirmaVersiones` (actualizarse solo
+  únicamente con la firma propia verificada). Ver docs/POLITICAS.md.
+- Si el programa no trae claves de firma propia, queda anotado en el registro al abrir (y en el diagnóstico).
+
+### Errores
+
+- **La revisión programada nunca avisaba de una versión nueva de Actualizador** si no se había configurado otra fuente: consultaba la
+  fuente «vacía» en vez de la de siempre (la ventana lo hace bien desde la 2.0.32).
+
+Pruebas nuevas (Pruebas2060.cs): el sello (cambiado, copiado con otro nombre, de otra cuenta, de otro equipo, sin elevar), la política
+nueva, la versión guardada que no se instala sin volver a consultar (y la entrega de otro proyecto), el catálogo y la página sin sello,
+el entorno y los guiones de instalación.
+
 ## 2.0.59
 
 Diagnósticos del usuario (08/12/2026 18:10 y 18:19, con la 2.0.58): «algunos da error y otros abre la página para descargar».

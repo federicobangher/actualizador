@@ -6,6 +6,7 @@ using System.IO;
 using System.Text;
 using System.Windows.Forms;
 using Actualizador.Core;
+using Actualizador.Core.Security;
 
 namespace Actualizador.App
 {
@@ -18,6 +19,7 @@ namespace Actualizador.App
             if (args != null && args.Length == 2 && args[0] == "--comprobar-arranque") return CheckStartup(args[1]);
             AppInfo.HardenProcess();
             Log.Init(AppInfo.LogDirectory, "gui");
+            if (ProcessRunner.RemovedAtStartup != null) Log.Warn(ProcessRunner.RemovedAtStartup);
             TextEncodings.EnsureRegistered();   // páginas de códigos de Windows (850, 1252…) en .NET 8
             AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e)
             {
@@ -40,6 +42,11 @@ namespace Actualizador.App
                 if (AppInfo.IsPortable)
                     Log.Info("Versión portable en " + AppInfo.ProgramDirectory + ". Datos: " + AppInfo.DataDirectory + "; de este equipo: " + AppInfo.MachineDataDirectory + ".");
                 if (AppInfo.PortableNote != null) Log.Warn(AppInfo.PortableNote);
+                // 2.0.60 (auditoría): que quede a la vista en los registros y en el diagnóstico si la firma propia de las versiones está apagada.
+                if (!VersionSignature.Required)
+                    Log.Warn("Firma propia de las versiones: este programa no trae claves (res\\claves-de-firma.txt está vacío). Las versiones nuevas de " +
+                             "Actualizador se instalan solas verificando sólo el SHA-256 publicado en GitHub. Para protegerlas de una cuenta de GitHub " +
+                             "comprometida, ejecutá Firmar.cmd una vez en la PC donde se publica.");
                 if (AppInfo.IsPortable)
                 {
                     // 2.0.39: lo que trajeron versiones anteriores y esta ya no usa (la consola, las bibliotecas de WPF): la actualización
@@ -154,13 +161,21 @@ namespace Actualizador.App
 
         static string FilePath { get { return Path.Combine(AppInfo.DataDirectory, "opciones.json"); } }
 
+        /// <summary>
+        /// 2.0.60 (auditoría): lo que se descartó al abrir porque opciones.json no tenía un sello válido (ver <see cref="SettingsSeal"/>), para
+        /// decirlo en la ventana. null si no se descartó nada.
+        /// </summary>
+        public string Discarded;
+
         public static GuiSettings Load()
         {
             var s = new GuiSettings();
             try
             {
-                if (!File.Exists(FilePath)) return s;
-                object o = Json.Parse(File.ReadAllText(FilePath, Encoding.UTF8));
+                bool trusted;
+                string text = SettingsSeal.ReadText(FilePath, out trusted);
+                if (text == null) return s;
+                object o = Json.Parse(text);
                 s.RestorePoint = Json.Str(o, "puntoRestauracion") != "false";
                 s.ShowAllUpdates = Json.Str(o, "mostrarTodo") != "false";
                 s.InteractiveInstall = false;      // se elige en cada confirmación, no queda guardada
@@ -171,6 +186,19 @@ namespace Actualizador.App
                 s.OwnBuildsFolder = (Json.Str(o, "carpetaPropia") ?? "").Trim();
                 s.VersionSource = (Json.Str(o, "fuenteVersiones") ?? "").Trim();
                 s.SourcesCatalogUrl = (Json.Str(o, "catalogoFuentes") ?? "").Trim();
+                // 2.0.60: elevado, dónde se publican las versiones nuevas y el catálogo de fuentes sólo valen si los guardó Actualizador
+                // (sello válido): cualquier programa sin privilegios de la cuenta puede escribir este archivo.
+                if (!trusted && (s.VersionSource.Length > 0 || s.SourcesCatalogUrl.Length > 0))
+                {
+                    var lost = new List<string>();
+                    if (s.VersionSource.Length > 0) lost.Add("dónde se publican las versiones nuevas («" + Fmt.Truncate(s.VersionSource, 80) + "»)");
+                    if (s.SourcesCatalogUrl.Length > 0) lost.Add("el catálogo de fuentes oficiales («" + Fmt.Truncate(s.SourcesCatalogUrl, 80) + "»)");
+                    s.Discarded = "No se usa " + Fmt.JoinY(lost) + ": opciones.json no lo guardó Actualizador en este equipo (o lo cambió otro programa). " +
+                                  "Si lo configuraste vos, volvé a escribirlo en Opciones.";
+                    Log.Warn("Opciones: " + s.Discarded);
+                    s.VersionSource = "";
+                    s.SourcesCatalogUrl = "";
+                }
                 s.OfferBetas = Json.Str(o, "ofrecerBetas") == "true";
                 s.AllAtOnce = Json.Str(o, "todoDeUnaVez") != "false";
                 s.CleanRegistry = Json.Str(o, "limpiarRegistro") != "false";
@@ -201,7 +229,8 @@ namespace Actualizador.App
                     Log.Warn("No se guardan las opciones: la carpeta " + AppInfo.DataDirectory + " contiene un enlace (junction/symlink).");
                     return;
                 }
-                AtomicFile.WriteAllText(FilePath, Json.Serialize(d, true), new UTF8Encoding(false));
+                SettingsSeal.WriteText(FilePath, Json.Serialize(d, true));
+                Discarded = null;
             }
             catch (Exception ex) { Log.Warn("No se pudieron guardar las opciones: " + ex.Message); }
         }

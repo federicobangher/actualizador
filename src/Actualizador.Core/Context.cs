@@ -7,7 +7,7 @@ namespace Actualizador.Core
     public static class AppInfo
     {
         public const string Name = "Actualizador";
-        public const string Version = "2.0.59";
+        public const string Version = "2.0.60";
         const string BaseTitle = "Actualizador — programas, controladores y Windows";
 
         /// <summary>2.0.47 (pedido del usuario): quién lo hizo, en «Acerca de», en los datos del ejecutable y en «Aplicaciones instaladas».</summary>
@@ -36,6 +36,10 @@ namespace Actualizador.Core
             // (las estáticas). El programa usa unas 70 distintas dentro de bucles (una por programa instalado, por enlace de una página,
             // por línea de winget): con 15, cada llamada volvía a analizar el patrón y armar su intérprete. Con 256 caben todas.
             try { if (System.Text.RegularExpressions.Regex.CacheSize < RegexCacheSize) System.Text.RegularExpressions.Regex.CacheSize = RegexCacheSize; } catch { }
+            // 2.0.60 (auditoría): elevado, el entorno de ESTE proceso queda limpio para todo lo que se abra después, también con ShellExecute
+            // (desinstalador, aviso, páginas): sin COR_PROFILER/DOTNET_… (que cargan una DLL del usuario en PowerShell o en otro programa
+            // .NET elevado) y con las carpetas del sistema tomadas de HKLM.
+            try { ProcessRunner.SanitizeCurrentProcessEnvironment(); } catch (Exception ex) { Log.Quiet("Entorno del proceso", ex); }
         }
 
         /// <summary>Expresiones regulares estáticas que se guardan ya armadas (2.0.54).</summary>

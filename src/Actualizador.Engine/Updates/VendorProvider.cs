@@ -35,6 +35,8 @@ namespace Actualizador.Updates
         public bool RepoFromWinget;
         /// <summary>Página oficial de donde salió el instalador: se instala con las reglas de GitHub (mismo firmante) y que sea de este programa.</summary>
         public string SitePage;
+        /// <summary>2.0.60 (auditoría): <see cref="SitePage"/> salió de un fuentes.json sin el sello de Actualizador (ver <see cref="SiteReading.UntrustedUserPage"/>).</summary>
+        public bool SitePageUntrusted;
         /// <summary>
         /// 2.0.17: el instalador se ubicó para la versión que publica la página (<see cref="SiteInstallers"/>): por winget-pkgs (con su SHA-256
         /// o con los interruptores del manifiesto) o por un enlace de la página. null si el enlace estaba a la vista en la página.

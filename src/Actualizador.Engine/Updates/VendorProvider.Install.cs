@@ -391,6 +391,18 @@ namespace Actualizador.Updates
             return null;
         }
 
+        /// <summary>
+        /// 2.0.60 (auditoría): una página que «indicó el usuario» en un fuentes.json sin el sello de Actualizador la pudo poner cualquier programa
+        /// de la cuenta sin elevar: como administrador, de ahí no se ejecuta nada sin firma digital (con firma vale lo de siempre: el mismo
+        /// firmante que lo instalado). Como el usuario no hay nada que ganar. null si no aplica. Público para las pruebas.
+        /// </summary>
+        public static string UntrustedPageVerdict(bool pageUntrusted, bool elevated, bool runAsUser)
+        {
+            if (!pageUntrusted || !elevated || runAsUser) return null;
+            return "el instalador no tiene firma digital y su página oficial se indicó en un archivo que no guardó Actualizador (fuentes.json sin sello): " +
+                   "como administrador no se instala. Volvé a indicar la página (clic derecho › «Indicar la página oficial…») para confirmarla";
+        }
+
         /// <summary>Sólo para las pruebas: la versión que dice un ejecutable descargado.</summary>
         internal static Func<string, string> ExeVersionForTests;
 
@@ -424,6 +436,8 @@ namespace Actualizador.Updates
                 string from = plan.Lead != null && plan.Lead.FoundAt.Length > 0 ? plan.Lead.FoundAt : plan.SitePage;
                 trusted = Uri.TryCreate(from ?? "", UriKind.Absolute, out page) && page.Scheme == Uri.UriSchemeHttps;
             }
+            string untrusted = UntrustedPageVerdict(plan.SitePageUntrusted, ctx.IsAdmin, plan.RunAsUser);
+            if (untrusted != null) return untrusted;
             return UnsignedSiteVerdict(policy.AllowUnsignedSiteInstallers, installedSigned, ctx.IsAdmin && IsPerUser(p) && !plan.RunAsUser, trusted, msi, props, related,
                                        ProductCodeOf(p), plan.Latest, exeProduct, exeVersion, p);
         }

@@ -143,6 +143,8 @@ namespace Actualizador.App
                 if (startArgs.Contains("--registro")) ToggleLog();
                 return;
             }
+            // 2.0.60 (auditoría): opciones que no se usaron por no tener el sello de Actualizador (ver GuiSettings.Load).
+            if (settings.Discarded != null) lblStatus.Text = Fmt.Truncate(settings.Discarded, 200);
             CheckNewVersionInBackground();
             ShowUpdates();
             // 2.0.8: no busca al abrir. Sólo con «Buscar actualizaciones» (o si se abrió desde el aviso de la revisión

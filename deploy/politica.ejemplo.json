@@ -28,5 +28,7 @@
   "exigirPuntoDeRestauracion": true,
   "exigirAdministrador": false,
   "bloquearOpciones": true,
-  "catalogoFuentesUrl": ""
+  "catalogoFuentesUrl": "",
+  "fuenteVersiones": "",
+  "exigirFirmaVersiones": true
 }

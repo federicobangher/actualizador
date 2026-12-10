@@ -362,7 +362,35 @@ namespace Actualizador.Core
             psi.EnvironmentVariables["windir"] = SafePaths.Windows;
             psi.EnvironmentVariables["SystemDrive"] = SafePaths.SystemDrive;
             psi.EnvironmentVariables["ComSpec"] = Path.Combine(SafePaths.System32, "cmd.exe");
+            // 2.0.60 (auditoría): también Program Files, Common Files y ProgramData, de HKLM (ver SafePaths.SystemFolderVariables).
+            foreach (var kv in SafePaths.SystemFolderVariables()) psi.EnvironmentVariables[kv.Key] = kv.Value;
         }
+
+        /// <summary>
+        /// 2.0.60: lo mismo que <see cref="SanitizeEnvironment"/> sobre el entorno del proceso actual (sólo elevado). Lo heredan todos los
+        /// procesos que se abran después, incluso los que se abren con ShellExecute (que no admite un entorno propio).
+        /// </summary>
+        public static void SanitizeCurrentProcessEnvironment()
+        {
+            if (!SafePaths.Elevated) return;
+            var remove = new List<string>();
+            foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables())
+            {
+                string key = e.Key as string;
+                if (IsHijackVariable(key) && !string.Equals(key, "PSModulePath", StringComparison.OrdinalIgnoreCase)) remove.Add(key);
+            }
+            foreach (string key in remove) Environment.SetEnvironmentVariable(key, null);
+            Environment.SetEnvironmentVariable("PSModulePath", SafePsModulePath);
+            Environment.SetEnvironmentVariable("SystemRoot", SafePaths.Windows);
+            Environment.SetEnvironmentVariable("windir", SafePaths.Windows);
+            Environment.SetEnvironmentVariable("SystemDrive", SafePaths.SystemDrive);
+            Environment.SetEnvironmentVariable("ComSpec", Path.Combine(SafePaths.System32, "cmd.exe"));
+            foreach (var kv in SafePaths.SystemFolderVariables()) Environment.SetEnvironmentVariable(kv.Key, kv.Value);
+            if (remove.Count > 0) RemovedAtStartup = "Entorno: se quitaron variables que permiten cargar código ajeno en los procesos que se abren como administrador: " + string.Join(", ", remove.ToArray());
+        }
+
+        /// <summary>2.0.60: qué se quitó del entorno al arrancar (se anota en el registro cuando ya está abierto), o null.</summary>
+        public static string RemovedAtStartup;
 
         public static bool IsHijackVariable(string name)
         {

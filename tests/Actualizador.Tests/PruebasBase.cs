@@ -491,6 +491,14 @@ namespace Actualizador.Tests
             Run("catálogo: sin firmante fijo sólo con el firmante de lo instalado", TestFirmanteDelCatalogo2059);
             Run("Windows Update 0x800F081F: se repara con DISM y se reintenta", TestRepararWindowsUpdate2059);
             Run("versión 2.0.59", TestVersion2059);
+            // --- 2.0.60: auditoría de seguridad de nivel empresarial (Pruebas2060.cs)
+            Run("seguridad: sello de las opciones que lee el programa elevado (HMAC con clave sólo de administradores)", TestSelloDeOpciones2060);
+            Run("seguridad: política «fuenteVersiones» y «exigirFirmaVersiones»; la entrega, del proyecto consultado", TestPoliticaDeVersiones2060);
+            Run("seguridad: version_nueva.json sólo avisa; antes de instalarse sola se vuelve a consultar", TestVersionGuardadaNoSeInstalaSinConsultar2060);
+            Run("seguridad: catálogo de fuentes sin sello, sólo interruptores simples", TestCatalogoSinSello2060);
+            Run("seguridad: página indicada sin sello, nada sin firma como administrador", TestPaginaIndicadaSinSello2060);
+            Run("seguridad: registro de la autoinstalación, entorno limpio y guiones de instalación", TestEndurecimiento2060);
+            Run("versión 2.0.60", TestVersion2060);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;
