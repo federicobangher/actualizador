@@ -244,7 +244,7 @@ namespace Actualizador.Updates
                 if (!ProgramRules.CanSwitchArchitecture(prog))
                 {
                     c.Status = UpdateStatus.Fallida;
-                    c.Result = ProgramRules.ArchitectureBlockedText(expected ?? c.AvailableVersion, installedArch, native, w.Id);
+                    c.Result = ProgramRules.SafeAdvice(c.Name, w.Id, ProgramRules.ArchitectureBlockedText(expected ?? c.AvailableVersion, installedArch, native, w.Id));
                     Log.Warn(c.Name + ": " + c.Result);
                     changed(c);
                     return;
@@ -372,8 +372,11 @@ namespace Actualizador.Updates
                 c.Result = c.Result.TrimEnd('.') + ". " + NotAdminHint;
             // winget se actualizó a sí mismo: su carpeta cambió.
             if (IsWingetItself(w.Id) && r.Started && RunForTests == null) RefreshExe("se actualizó App Installer");
+            // 2.0.61: Epic Games Launcher y Steam pierden los juegos al desinstalarse: nunca se aconseja «desinstalalo e instalalo de nuevo».
+            if (c.Status == UpdateStatus.Fallida) c.Result = ProgramRules.SafeAdvice(c.Name, w.Id, c.Result);
+            bool appRestart = r.Started && !r.TimedOut && !r.Aborted && code == 0 && MentionsAppRestart(r.Out + " " + r.Err);
             if ((c.Status == UpdateStatus.Instalada || c.Status == UpdateStatus.RequiereReinicio) && !store)
-                ConfirmInstalled(ctx, c, w, before, c.AvailableVersion, pinned, prog, openNames, filesBefore);
+                ConfirmInstalled(ctx, c, w, before, c.AvailableVersion, pinned, prog, openNames, filesBefore, appRestart);
             changed(c);
         }
 
@@ -722,7 +725,7 @@ namespace Actualizador.Updates
         /// no, los archivos no se pudieron reemplazar.
         /// </summary>
         void ConfirmInstalled(UpdateContext ctx, UpdateCandidate c, WingetRow w, string before, string expected, bool pinned, InstalledProgram prog, string openNames,
-                              string filesBefore)
+                              string filesBefore, bool appRestart = false)
         {
             try
             {
@@ -743,7 +746,7 @@ namespace Actualizador.Updates
                 // Algunos instaladores terminan de registrar la versión un momento después. 2.0.17: antes se le preguntaba a winget
                 // hasta 8 veces (cada «winget list» tarda varios segundos, más 4 s de pausa): más de un minuto por programa cuando la
                 // versión no llegaba. Ahora se mira el registro (milisegundos) hasta ConfirmWaitMs, y a winget sólo una vez más.
-                if (versions != null && versions.Count > 0 && expectedKnown && !versions.Exists(reached) && !ctx.CancelRequested && RunForTests == null)
+                if (versions != null && versions.Count > 0 && expectedKnown && !versions.Exists(reached) && !ctx.CancelRequested && RunForTests == null && !appRestart)
                 {
                     var waited = System.Diagnostics.Stopwatch.StartNew();
                     string first = RegistryVersionNow(ctx, prog, w.Name);
@@ -818,6 +821,14 @@ namespace Actualizador.Updates
                     c.Status = UpdateStatus.Fallida;
                     c.Result = "winget terminó bien, pero ahora figura instalada la " + best + ", MÁS VIEJA que la que había (" + before + "). " +
                                "Volvé a buscar actualizaciones e instalá la última; si se repite, actualizalo desde el sitio del fabricante";
+                }
+                else if (appRestart)
+                {
+                    // 2.0.61: winget dijo que se completa al reiniciar la aplicación: no es un error, queda pendiente de cerrarla.
+                    c.Status = UpdateStatus.Pendiente;
+                    c.Result = AppRestartText(c.Name, expected, openNames);
+                    Log.Info(c.Name + ": " + c.Result);
+                    return;
                 }
                 else if (beforeKnown && VersionUtil.Compare(best, before) == 0 &&
                          !(VersionUtil.Parse(filesBefore) != null && VersionUtil.Parse(files) != null && VersionUtil.IsNewer(files, filesBefore)))
@@ -984,6 +995,33 @@ namespace Actualizador.Updates
         public static bool MentionsMachineRestart(string text)
         {
             return !string.IsNullOrEmpty(text) && MachineRestart.IsMatch(text);
+        }
+
+        static readonly Regex AppRestart = new Regex(
+            @"restart the (?:application|app)\b|reinici\w* la (?:aplicaci[oó]n|app)\b|reinici\w* el programa para (?:completar|terminar)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        /// <summary>
+        /// 2.0.61 (diagnóstico del usuario, 10/12/2026 17:43, Claude 18.35363.2.0 → 18.57950.2): ¿winget dice que se instaló y que se completa al
+        /// reiniciar la APLICACIÓN? («Se instaló correctamente. Reinicie la aplicación para completar la actualización» / «Restart the
+        /// application to complete the upgrade»). Es el paquete MSIX de un programa abierto: Windows deja la versión nueva lista y la aplica
+        /// cuando el programa se cierra. Antes la fila quedaba «Falló la instalación: no cambió nada».
+        /// </summary>
+        public static bool MentionsAppRestart(string text)
+        {
+            return !string.IsNullOrEmpty(text) && AppRestart.IsMatch(text) && !MentionsMachineRestart(text);
+        }
+
+        /// <summary>Marca (en el resultado y el historial) de una versión ya instalada que se aplica al cerrar el programa.</summary>
+        public const string AppRestartMarker = "se aplica al cerrar el programa";
+
+        /// <summary>2.0.61: el resultado cuando la versión nueva quedó lista y se aplica al cerrar el programa (ver <see cref="MentionsAppRestart"/>).</summary>
+        public static string AppRestartText(string name, string expected, string openNames)
+        {
+            string who = string.IsNullOrEmpty(name) ? "el programa" : name;
+            return "Se instaló la " + (string.IsNullOrEmpty(expected) ? "versión nueva" : expected) + " y " + AppRestartMarker + ": " + who + " estaba abierto" +
+                   (string.IsNullOrEmpty(openNames) ? "" : " (" + openNames + ")") + " y Windows la deja lista para cuando se cierre. Cerralo del todo " +
+                   "(también desde el área de notificación) y volvé a abrirlo: ya queda en la versión nueva, sin instalar nada más. Después buscá actualizaciones para confirmarlo";
         }
 
         /// <summary>Qué suele significar el código de salida del instalador que informa winget.</summary>

@@ -901,12 +901,64 @@ namespace Actualizador.Updates
             return ib != null && SystemCollectors.ToInt(Com.TryGet(ib, "Impact")) == 2;
         }
 
+        /// <summary>Sólo para las pruebas: si Windows tiene un reinicio pendiente (null: se le pregunta a Windows Update).</summary>
+        internal static Func<bool> RebootPendingForTests;
+
+        /// <summary>¿Windows Update dice que el equipo tiene que reiniciarse para terminar algo? (Microsoft.Update.SystemInfo.RebootRequired)</summary>
+        static bool SystemRebootPending()
+        {
+            if (RebootPendingForTests != null) return RebootPendingForTests();
+            try
+            {
+                object info = Com.Create("Microsoft.Update.SystemInfo");
+                object r = Com.TryGet(info, "RebootRequired");
+                return r is bool && (bool)r;
+            }
+            catch (Exception qx) { Log.Quiet("Windows Update: ¿reinicio pendiente?", qx); return false; }
+        }
+
+        /// <summary>
+        /// 2.0.61 (diagnóstico del usuario, 10/12/2026 17:52, KB5143579): Windows Update devolvió «En curso» (ResultCode 1) sin error
+        /// (HResult 0) y la fila quedaba «Falló la instalación: En curso (0x00000000)». No es una falla: la instalación sigue en segundo plano
+        /// (las acumulativas de Windows 11 la terminan en el servicio y, muchas veces, al reiniciar). Público para las pruebas.
+        /// </summary>
+        public static bool IsStillInstalling(int resultCode, int hresult)
+        {
+            return resultCode == 1 && hresult == 0;
+        }
+
         /// <summary>El resultado de instalar UNA actualización (sola o dentro de una tanda) en su fila.</summary>
         void ApplyInstallResult(UpdateCandidate c, object ur, string together)
         {
             int irc = SystemCollectors.ToInt(Com.TryGet(ur, "ResultCode"));
             object reboot = Com.TryGet(ur, "RebootRequired");
             bool needsReboot = reboot is bool && (bool)reboot;
+            int hr = SystemCollectors.ToInt(Com.TryGet(ur, "HResult"));
+            ApplyInstallResult(c, irc, hr, needsReboot, together);
+            if (c.Status == UpdateStatus.Fallida) Remember(c, hr);   // para saber cuáles se reparan con DISM
+        }
+
+        /// <summary>Lo mismo, con los valores ya leídos. Público para las pruebas.</summary>
+        public static void ApplyInstallResult(UpdateCandidate c, int irc, int hr, bool needsReboot, string together)
+        {
+            if (IsStillInstalling(irc, hr))
+            {
+                bool rebootPending = needsReboot || SystemRebootPending();
+                if (rebootPending)
+                {
+                    c.Status = UpdateStatus.RequiereReinicio;
+                    c.Result = "Instalada; requiere reiniciar: Windows la termina de instalar al reiniciar" + (together ?? "") +
+                               ". Reiniciá el equipo y volvé a buscar actualizaciones para confirmarlo";
+                }
+                else
+                {
+                    c.Status = UpdateStatus.Pendiente;
+                    c.Result = "Windows Update la sigue instalando en segundo plano (no dio error)" + (together ?? "") + ". Dejá el equipo encendido: cuando " +
+                               "termine, Configuración › Windows Update pide reiniciar. Después buscá actualizaciones para confirmarlo";
+                }
+                Log.Info("Windows Update: " + c.Name + ": " + c.Result);
+                return;
+            }
             if (irc == 2 || irc == 3)
             {
                 c.Status = needsReboot ? UpdateStatus.RequiereReinicio : UpdateStatus.Instalada;
@@ -918,8 +970,6 @@ namespace Actualizador.Updates
             else
             {
                 c.Status = UpdateStatus.Fallida;
-                int hr = SystemCollectors.ToInt(Com.TryGet(ur, "HResult"));
-                Remember(c, hr);
                 string hint = InstallErrorHint(hr);
                 c.Result = SystemCollectors.WuResult(irc) + " (" + Fmt.Hex(hr) + ")" + (hint.Length > 0 ? ": " + hint : "");
             }

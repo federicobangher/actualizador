@@ -1,5 +1,24 @@
 # Cambios
 
+## 2.0.61
+
+Diagnóstico del usuario (10/12/2026 17:54, «0 correctas, 3 con error»): ninguna de las tres era un error de verdad del equipo.
+
+- **Claude 18.35363.2.0 → 18.57950.2: «Falló la instalación: no cambió nada».** winget la instaló y dijo «Reinicie la aplicación
+  para completar la actualización»: es un paquete de la Store (MSIX) que estaba abierto, y Windows aplica la versión nueva cuando se
+  cierra. Ahora la fila queda **pendiente** («se instaló la 18.57950.2 y se aplica al cerrar el programa: cerralo y volvé a abrirlo»),
+  no se esperan 20 s mirando el registro, y en la búsqueda siguiente sigue en «Disponibles» (como la ve Vigía) sin marcarse ni bajarse
+  de nuevo. Si el equipo se reinició y sigue la versión vieja, se dice que no quedó.
+- **Windows Update KB5143579: «Falló la instalación: En curso (0x00000000)».** Windows Update devolvió «en curso» sin ningún error:
+  la acumulativa se sigue instalando en segundo plano. Ahora queda **pendiente** o, si Windows tiene un reinicio pendiente,
+  **«requiere reiniciar»** (la termina al reiniciar), en vez de figurar como falla.
+- **Epic Games Launcher: la fila aconsejaba «Desinstalalo… e instalalo de nuevo».** Desinstalar Epic Games Launcher borra todos los
+  juegos instalados con él (lo advierte la ayuda de Epic); lo mismo con Steam. Ahora nunca se aconseja desinstalarlos: la fila explica
+  que la versión nueva sólo se publica para todo el equipo (la instalada es de tu usuario), que el launcher se actualiza solo al abrirlo
+  y que, si molesta, se puede ignorar esa versión. Además Actualizador nunca los desinstala solo (copias viejas, cambio de tecnología).
+
+Pruebas nuevas (Pruebas2061.cs) con los textos reales del diagnóstico.
+
 ## 2.0.60
 
 Auditoría completa de seguridad y robustez para uso empresarial (pedido del usuario, 10/12/2026: «que se pueda utilizar a nivel

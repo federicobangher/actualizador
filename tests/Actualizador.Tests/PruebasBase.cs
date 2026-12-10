@@ -499,6 +499,11 @@ namespace Actualizador.Tests
             Run("seguridad: página indicada sin sello, nada sin firma como administrador", TestPaginaIndicadaSinSello2060);
             Run("seguridad: registro de la autoinstalación, entorno limpio y guiones de instalación", TestEndurecimiento2060);
             Run("versión 2.0.60", TestVersion2060);
+            // --- 2.0.61: diagnóstico del 10/12/2026 (Pruebas2061.cs)
+            Run("Claude: «Reinicie la aplicación» de winget queda pendiente de cerrarlo, no «Falló»", TestReinicieLaAplicacion2061);
+            Run("Windows Update «En curso» (sin error): pendiente o requiere reiniciar, no «Falló»", TestWindowsUpdateEnCurso2061);
+            Run("Epic Games Launcher y Steam: nunca se aconseja ni se hace desinstalarlos (borra los juegos)", TestEpicNoSeDesinstala2061);
+            Run("versión 2.0.61", TestVersion2061);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

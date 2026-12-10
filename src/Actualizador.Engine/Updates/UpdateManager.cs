@@ -328,8 +328,10 @@ namespace Actualizador.Updates
                                       " antes con la misma versión y vuelve" + (rg.Repeated + rg.Failing == 1 ? "" : "n") + " a aparecer: no se marca" + (rg.Repeated + rg.Failing == 1 ? "" : "n") +
                                       " sola" + (rg.Repeated + rg.Failing == 1 ? "" : "s") + " (el motivo está en cada fila).");
                         if (rg.Waiting > 0) notes.Add(Fmt.Plural(rg.Waiting, "actualización ya instalada espera", "actualizaciones ya instaladas esperan") + " el reinicio del equipo.");
-                        if (rg.Repeated + rg.Failing + rg.Waiting + rg.FailedOnce > 0)
-                            Log.Info("Historial: " + rg.Repeated + " repetidas, " + rg.Failing + " que fallan siempre, " + rg.FailedOnce + " que fallaron una vez, " + rg.Waiting + " esperan reinicio");
+                        if (rg.WaitingApp > 0) notes.Add(Fmt.Plural(rg.WaitingApp, "programa ya actualizado se aplica", "programas ya actualizados se aplican") + " al cerrarlo (estaba abierto al instalar): cerralo y volvé a abrirlo.");
+                        if (rg.Repeated + rg.Failing + rg.Waiting + rg.FailedOnce + rg.WaitingApp > 0)
+                            Log.Info("Historial: " + rg.Repeated + " repetidas, " + rg.Failing + " que fallan siempre, " + rg.FailedOnce + " que fallaron una vez, " + rg.Waiting + " esperan reinicio, " +
+                                     rg.WaitingApp + " se aplican al cerrar el programa");
                     }
                     catch (Exception ex) { Log.Warn("Historial en la búsqueda: " + ex.Message); }
                 }

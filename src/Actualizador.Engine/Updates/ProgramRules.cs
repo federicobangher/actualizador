@@ -226,6 +226,42 @@ namespace Actualizador.Updates
         // ================================================================ Desinstalación
 
         /// <summary>
+        /// 2.0.61 (diagnóstico del usuario, 10/12/2026, Epic Games Launcher 0.132.0 → 1.3.210.0): programas cuya desinstalación borra también lo
+        /// que el usuario instaló con ellos. Epic lo advierte en su ayuda («el proceso eliminará todos los juegos instalados») y Steam también
+        /// borra su biblioteca. Actualizador nunca los desinstala solo (copias viejas, cambio de tecnología) y nunca aconseja «desinstalalo e
+        /// instalalo de nuevo»: la fila decía eso para Epic.
+        /// </summary>
+        static readonly Regex KeepsGamesName = new Regex(@"^(?:Epic Games Launcher|Steam)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>Qué se pierde si se desinstala (p. ej. «todos los juegos instalados con él»), o null si no es uno de esos programas. Público para las pruebas.</summary>
+        public static string UninstallRemovesContent(string name, string wingetId)
+        {
+            string id = (wingetId ?? "").Trim();
+            if (id.Equals("EpicGames.EpicGamesLauncher", StringComparison.OrdinalIgnoreCase) || id.Equals("Valve.Steam", StringComparison.OrdinalIgnoreCase) ||
+                KeepsGamesName.IsMatch((name ?? "").Trim()))
+                return "todos los juegos instalados con él";
+            return null;
+        }
+
+        static readonly Regex UninstallAdvice = new Regex(
+            @"(?:[^.]|\.(?=\d))*\b[Dd]esinstal(?:alo|ala|á|ar)\b(?:[^.]|\.(?=\d))*(?:\.|$)", RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// 2.0.61: para un programa que pierde contenido al desinstalarse (<see cref="UninstallRemovesContent"/>), cambia el consejo de
+        /// desinstalarlo por uno que no borra nada. Para los demás, el texto tal cual. Público para las pruebas.
+        /// </summary>
+        public static string SafeAdvice(string name, string wingetId, string text)
+        {
+            string lost = UninstallRemovesContent(name, wingetId);
+            if (lost == null || string.IsNullOrEmpty(text) || !UninstallAdvice.IsMatch(text)) return text;
+            string who = string.IsNullOrEmpty(name) ? "el programa" : name.Trim();
+            string kept = UninstallAdvice.Replace(text, "").Trim().TrimEnd('.', ';', ',', ' ');
+            return (kept.Length > 0 ? kept + ". " : "") + "No lo desinstales para reinstalarlo: desinstalar " + who + " borra también " + lost + ". " +
+                   who + " se actualiza solo al abrirlo (la versión que figura en Windows es la de su instalador original); si esta fila te molesta, " +
+                   "clic derecho › «Ignorar esta versión»";
+        }
+
+        /// <summary>
         /// Cómo desinstalar el programa. MSI: «msiexec /x {código}». Si el programa registra una
         /// desinstalación silenciosa (QuietUninstallString), ésa. Inno Setup: su desinstalador con
         /// /VERYSILENT /SUPPRESSMSGBOXES /NORESTART. NSIS: /S. En modo interactivo, el desinstalador
@@ -235,6 +271,9 @@ namespace Actualizador.Updates
         {
             why = null;
             if (p == null) { why = "no se encontró el programa en el registro"; return null; }
+            // 2.0.61: nunca se desinstala solo algo que borra los juegos del usuario al desinstalarse.
+            string lost = UninstallRemovesContent(p.Name, null);
+            if (lost != null) { why = "desinstalar " + (p.Name ?? "").Trim() + " borra también " + lost + ": Actualizador no lo desinstala"; return null; }
             var tech = Technology(p);
             if (tech == InstallTech.Msi)
             {

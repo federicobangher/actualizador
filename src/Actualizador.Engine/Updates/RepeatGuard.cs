@@ -25,7 +25,17 @@ namespace Actualizador.Updates
         public const int FailuresToUnmark = 2;
 
         /// <summary>Qué hizo con la lista (para el registro y las pruebas).</summary>
-        public sealed class Outcome { public int Waiting, Repeated, Failing, FailedOnce; }
+        public sealed class Outcome { public int Waiting, Repeated, Failing, FailedOnce, WaitingApp; }
+
+        /// <summary>
+        /// 2.0.61: ¿la entrada es una versión ya instalada que se aplica al cerrar el programa? (winget: «reinicie la aplicación», ver
+        /// <see cref="WingetProvider.MentionsAppRestart"/>)
+        /// </summary>
+        public static bool IsAppRestartPending(HistoryEntry e)
+        {
+            return e != null && e.StatusCode == UpdateStatus.Pendiente.ToString() &&
+                   (e.Result ?? "").IndexOf(WingetProvider.AppRestartMarker, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
 
         /// <summary>¿Es la misma versión ofrecida? (texto igual, o el mismo número: «1.0.0.237 (08/04/2019)» = «1.0.0.237 (2019-04-08)»)</summary>
         public static bool SameOffer(string a, string b)
@@ -67,13 +77,36 @@ namespace Actualizador.Updates
                 List<HistoryEntry> l;
                 if (!byName.TryGetValue(c.Name.Trim(), out l)) continue;
                 string kind = UpdateCandidate.KindText(c.Kind);
-                HistoryEntry lastOk = null, lastFail = null;
+                HistoryEntry lastOk = null, lastFail = null, lastApp = null;
                 int ok = 0, failed = 0;
                 foreach (var e in l)
                 {
                     if (e.Kind != kind || !SameOffer(e.Offered, c.AvailableVersion)) continue;
                     if (e.Succeeded) { ok++; if (lastOk == null || e.When >= lastOk.When) lastOk = e; }
                     else if (e.Failed) { failed++; if (lastFail == null || e.When >= lastFail.When) lastFail = e; }
+                    else if (IsAppRestartPending(e) && (lastApp == null || e.When >= lastApp.When)) lastApp = e;
+                }
+                // 2.0.61: lo último fue «se instaló y se aplica al cerrar el programa» (Claude abierto): no se vuelve a bajar e instalar. Si el
+                // equipo se reinició después y sigue la versión vieja, el programa ya se cerró y no quedó: se trata como instalada que no quedó.
+                if (lastApp != null && (lastOk == null || lastApp.When >= lastOk.When) && (lastFail == null || lastApp.When >= lastFail.When))
+                {
+                    bool rebooted = rebootedSince != null && rebootedSince(lastApp.When.ToUniversalTime());
+                    c.Recommended = false;
+                    c.ManualOnly = true;
+                    if (!rebooted)
+                    {
+                        // Sigue en «Disponibles» (todavía tiene la versión vieja, como lo ve Vigía), sin marcarse sola.
+                        c.Detail = "Ya se instaló el " + Fmt.Date(lastApp.When) + " y " + WingetProvider.AppRestartMarker + ": cerralo del todo (también desde el área " +
+                                   "de notificación) y volvé a abrirlo; no hace falta instalarla de nuevo. " + (c.Detail ?? "");
+                        o.WaitingApp++;
+                    }
+                    else
+                    {
+                        c.Detail = "Se instaló el " + Fmt.Date(lastApp.When) + " para aplicarse al cerrar el programa, pero después de reiniciar sigue la " + (c.InstalledVersion ?? "") +
+                                   ": no quedó. No se marca sola ni con «Marcar todo»; si querés reintentar, marcala a mano con el programa cerrado. " + (c.Detail ?? "");
+                        o.Repeated++;
+                    }
+                    continue;
                 }
                 // Lo más reciente manda: si después de fallar se instaló bien, cuenta lo bien instalado (y al revés).
                 if (lastOk != null && (lastFail == null || lastOk.When >= lastFail.When))
