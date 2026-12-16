@@ -53,10 +53,14 @@ namespace Actualizador.Updates
         {
             if (ManufacturerForTests != null) return null;
             if (ctx.Os == null || !ctx.Os.IsWindows || ctx.Os.IsServer) return "Las herramientas de los fabricantes de equipos son para Windows de escritorio.";
+            if (ctx.Options != null && !ctx.Options.IncludeFirmware) return FirmwareOffNote;
             if (ctx.Options != null && !ctx.Options.QueryVendors)
                 return "La consulta a los fabricantes está desactivada (Opciones o --sin-fabricantes): la BIOS y los controladores del fabricante del equipo no se comparan.";
             return null;
         }
+
+        /// <summary>2.0.63: la nota de cada búsqueda cuando BIOS y firmware no se buscan (lo que el usuario pidió).</summary>
+        public const string FirmwareOffNote = "BIOS y firmware: no se buscan ni se instalan (se puede cambiar en Opciones).";
 
         public static OemVendor Classify(string manufacturer)
         {

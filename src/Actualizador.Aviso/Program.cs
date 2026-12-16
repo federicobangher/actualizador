@@ -63,6 +63,7 @@ namespace Actualizador.Aviso
                 options.InstallWinget = ReadOption("instalarWinget") != "false";
                 options.SourcesCatalogUrl = ReadOption("catalogoFuentes") ?? "";
                 options.IncludePreReleases = ReadOption("ofrecerBetas") == "true";
+                options.IncludeFirmware = ReadOption("incluirFirmware") == "true";
                 options.OwnBuildsFolder = (ReadOption("carpetaPropia") ?? "").Trim();
                 var ctx = UpdateContext.Create(options);
                 var report = UpdateSession.Create(ctx);

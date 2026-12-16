@@ -154,6 +154,8 @@ namespace Actualizador.App
         public string SourcesCatalogUrl = "";
         /// <summary>Ofrecer las betas que publica el fabricante (opcionales, abren su página).</summary>
         public bool OfferBetas;
+        /// <summary>2.0.63: buscar también BIOS y firmware. Desmarcado de fábrica (pedido del usuario).</summary>
+        public bool IncludeFirmware;
         /// <summary>2.0.52: «todo de una vez» (al terminar de instalar, buscar de nuevo e instalar lo que apareció recién). Marcado de fábrica.</summary>
         public bool AllAtOnce = true;
         /// <summary>2.0.53: al terminar de instalar, limpiar del registro las versiones viejas de lo que se actualizó. Marcado de fábrica.</summary>
@@ -200,6 +202,7 @@ namespace Actualizador.App
                     s.SourcesCatalogUrl = "";
                 }
                 s.OfferBetas = Json.Str(o, "ofrecerBetas") == "true";
+                s.IncludeFirmware = Json.Str(o, "incluirFirmware") == "true";
                 s.AllAtOnce = Json.Str(o, "todoDeUnaVez") != "false";
                 s.CleanRegistry = Json.Str(o, "limpiarRegistro") != "false";
             }
@@ -222,6 +225,7 @@ namespace Actualizador.App
                 d["fuenteVersiones"] = VersionSource ?? "";
                 d["catalogoFuentes"] = SourcesCatalogUrl ?? "";
                 d["ofrecerBetas"] = OfferBetas;
+                d["incluirFirmware"] = IncludeFirmware;
                 d["todoDeUnaVez"] = AllAtOnce;
                 d["limpiarRegistro"] = CleanRegistry;
                 if (!SafePaths.EnsureDataDirectory(AppInfo.DataDirectory))
@@ -242,6 +246,7 @@ namespace Actualizador.App
             o.InstallWinget = InstallWinget;
             o.SourcesCatalogUrl = SourcesCatalogUrl ?? "";
             o.IncludePreReleases = OfferBetas;
+            o.IncludeFirmware = IncludeFirmware;
             o.OwnBuildsFolder = OwnBuildsFolder ?? "";
             return o;
         }

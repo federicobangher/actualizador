@@ -509,6 +509,9 @@ namespace Actualizador.Tests
             Run("Catálogo con errores: se deja de consultar enseguida, sin repetir con esperas", TestCatalogoConFallasNoDemora2062);
             Run("Catálogo con errores: se compara con lo que respondió en los últimos días", TestCatalogoUsaLoGuardado2062);
             Run("versión 2.0.62", TestVersion2062);
+            // --- 2.0.63: «que NO actualice firmware NI bios, que no busque» (Pruebas2063.cs)
+            Run("BIOS y firmware: no se buscan ni se instalan (se activan en Opciones o con --con-firmware)", TestSinBiosNiFirmware2063);
+            Run("versión 2.0.63", TestVersion2063);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

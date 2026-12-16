@@ -1242,6 +1242,7 @@ namespace Actualizador.Updates
             if (!anyVendor) options.QueryVendors = false;
             if (policy.LockSettings) options.QueryVendors = anyVendor;
             if (policy.LockSettings || !policy.IsSourceAllowed("github")) options.IncludePreReleases = false;   // betas: nunca en equipos con la configuración fijada
+            if (policy.LockSettings) options.IncludeFirmware = false;     // 2.0.63: BIOS y firmware, tampoco
         }
 
         /// <summary>

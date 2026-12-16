@@ -1,5 +1,20 @@
 # Cambios
 
+## 2.0.63
+
+Pedido del usuario (16/12/2026): «quiero que NO actualice firmware NI bios, eso que no busque, así de paso se acelera el proceso».
+
+- **BIOS y firmware quedan fuera de fábrica.** No se consulta la herramienta del fabricante del equipo (Dell Command | Update, Lenovo
+  System Update, HP), que es la búsqueda de la BIOS y del firmware y una de las más pesadas en esos equipos. Lo que Windows Update
+  ofrece de BIOS o firmware (clase «Firmware», identificador «UEFI\…» o «Firmware», «BIOS» o «UEFI» en el título de un controlador)
+  no se muestra ni se instala, y el dispositivo de la BIOS no se lista. El Catálogo de Microsoft Update ya no comparaba firmware.
+  Las actualizaciones del sistema de Windows (Secure Boot incluido) no se tocan.
+- Se puede volver a activar en Opciones («Buscar también BIOS y firmware», desmarcada) o en la consola con `--con-firmware`. Con la
+  configuración fijada por la política de la empresa, siempre queda desactivado.
+- Una nota en cada búsqueda lo recuerda; si Windows Update ofrecía algo de BIOS o firmware, su resumen dice cuántos no se muestran.
+
+Pruebas nuevas (Pruebas2063.cs).
+
 ## 2.0.62
 
 Pedido del usuario (16/12/2026): «tarda mucho en hacer el escaneo de programas». Los registros del 10/12/2026 lo explican: «Búsqueda

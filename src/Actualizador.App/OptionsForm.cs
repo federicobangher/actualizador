@@ -29,6 +29,7 @@ namespace Actualizador.App
         readonly GuiSettings settings;
         readonly CheckBox vendors = new CheckBox();
         readonly CheckBox betas = new CheckBox();
+        readonly CheckBox firmware = new CheckBox();
         readonly CheckBox installWinget = new CheckBox();
         readonly ComboBox theme = new ComboBox();
         // Revisión programada
@@ -137,6 +138,13 @@ namespace Actualizador.App
             new ToolTip().SetToolTip(betas, "Las betas pueden tener errores. Quedan entre las opcionales: nunca se marcan solas ni entran en «Actualizar todo», " +
                 "y al actualizarlas se abre la página del fabricante para descargarlas. Desmarcada, una beta sólo se menciona en el detalle del programa.");
             outer.Controls.Add(betas);
+            // 2.0.63: BIOS y firmware, desmarcado de fábrica.
+            firmware.Text = "Buscar también BIOS y firmware (no recomendado)";
+            firmware.AutoSize = true; firmware.Checked = settings.IncludeFirmware;
+            firmware.Margin = new Padding(3, 8, 3, 0);
+            new ToolTip().SetToolTip(firmware, "Desmarcada, no se consulta la herramienta del fabricante del equipo (Dell, HP, Lenovo) y lo que Windows Update ofrece " +
+                "de BIOS o firmware no se muestra ni se instala: la búsqueda es más rápida y nada toca la BIOS. El Catálogo de Microsoft Update nunca compara firmware.");
+            outer.Controls.Add(firmware);
 
             // --- winget si falta y actualizar todo de una vez
             installWinget.Text = "Si winget no está instalado, instalarlo automáticamente (como administrador)";
@@ -145,18 +153,18 @@ namespace Actualizador.App
             new ToolTip().SetToolTip(installWinget, "Sin winget no se pueden comparar ni actualizar los programas (pasa en Windows LTSC o sin Microsoft Store). " +
                 "Se baja de github.com/microsoft/winget-cli, la fuente oficial de Microsoft, y se instala sólo si coincide el SHA-256 publicado.");
             outer.Controls.Add(installWinget);
-            // las búsquedas por nombre en winget y las del Catálogo de Microsoft Update se guardan 12 horas.
+            // las búsquedas por nombre en winget y las del Catálogo de Microsoft Update se guardan unas horas.
             var forget = MakeButton("Olvidar las consultas guardadas", delegate
             {
                 int n = QueryCache.Clear();
                 RecentPages.Clear();
                 MessageBox.Show(this, n == 0 ? "No había consultas guardadas." : "Listo: la próxima búsqueda consulta todo de nuevo (tarda más).", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
             });
-            new ToolTip().SetToolTip(forget, "Para que la búsqueda sea más rápida, lo que winget y el Catálogo de Microsoft Update contestan se guarda 12 horas. " +
+            new ToolTip().SetToolTip(forget, "Para que la búsqueda sea más rápida, lo que winget y el Catálogo de Microsoft Update contestan se guarda unas horas. " +
                 "Con esto se vuelve a consultar todo en la próxima búsqueda.");
             outer.Controls.Add(forget);
             if (policy.LockSettings || !policy.IsSourceAllowed("github")) { betas.Checked = false; betas.Enabled = false; }
-            if (policy.LockSettings) { vendors.Enabled = false; installWinget.Enabled = false; catalogUrl.ReadOnly = true; }
+            if (policy.LockSettings) { vendors.Enabled = false; installWinget.Enabled = false; catalogUrl.ReadOnly = true; firmware.Checked = false; firmware.Enabled = false; }
             if (!policy.AllowInstallWinget) { installWinget.Checked = false; installWinget.Enabled = false; }
 
             // --- Tus programas (2.0.8)
@@ -460,6 +468,7 @@ namespace Actualizador.App
             }
             settings.QueryVendors = vendors.Checked;
             settings.OfferBetas = betas.Checked && betas.Enabled;
+            settings.IncludeFirmware = firmware.Checked && firmware.Enabled;
             settings.InstallWinget = installWinget.Checked;
             settings.Theme = theme.SelectedIndex == 1 ? "claro" : theme.SelectedIndex == 2 ? "oscuro" : "sistema";
             settings.VersionSource = src;

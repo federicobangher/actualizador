@@ -7,7 +7,7 @@ namespace Actualizador.Core
     public static class AppInfo
     {
         public const string Name = "Actualizador";
-        public const string Version = "2.0.62";
+        public const string Version = "2.0.63";
         const string BaseTitle = "Actualizador — programas, controladores y Windows";
 
         /// <summary>2.0.47 (pedido del usuario): quién lo hizo, en «Acerca de», en los datos del ejecutable y en «Aplicaciones instaladas».</summary>
@@ -263,6 +263,13 @@ namespace Actualizador.Core
         /// omisión: una beta nunca se marca sola ni entra en «Actualizar todo»; queda entre las opcionales y abre su página.
         /// </summary>
         public bool IncludePreReleases;
+        /// <summary>
+        /// 2.0.63 (usuario, 16/12/2026: «quiero que NO actualice firmware NI bios, que no busque así de paso se acelera el proceso»):
+        /// buscar y ofrecer BIOS/UEFI y firmware. Apagado por omisión: no se consulta la herramienta del fabricante del equipo (Dell
+        /// Command | Update, Lenovo System Update, HP) y lo que Windows Update ofrece de BIOS o firmware no se muestra ni se instala. El
+        /// Catálogo de Microsoft Update nunca compara firmware.
+        /// </summary>
+        public bool IncludeFirmware;
         /// <summary>
         /// 2.0.8: carpeta donde el usuario deja las versiones de sus propios programas («RelojMonitor_1.9.0.7z»); los que no figuran
         /// en ningún catálogo se comparan con lo que hay ahí. Vacío = no se usa.

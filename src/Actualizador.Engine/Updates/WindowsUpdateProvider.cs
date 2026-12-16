@@ -69,7 +69,8 @@ namespace Actualizador.Updates
             lock (ctx.Programs) amdSuite = AmdGraphics.Suite(ctx.Programs);
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             bool optedIn = OptedInToPreviews();
-            int softwareCount = 0, driverCount = 0, optionalCount = 0;
+            int softwareCount = 0, driverCount = 0, optionalCount = 0, firmwareSkipped = 0;
+            bool firmware = ctx.Options != null && ctx.Options.IncludeFirmware;
             foreach (object u in Com.Items(Com.Get(result, "Updates"), 0))
             {
                 ctx.ThrowIfCancelled();
@@ -82,6 +83,15 @@ namespace Actualizador.Updates
                 bool optional = offer == Offer.Optional;
                 if (optional) optionalCount++;
                 int type = SystemCollectors.ToInt(Com.TryGet(u, "Type"));
+                // 2.0.63: BIOS y firmware, sólo si el usuario lo pidió en Opciones (no se muestran ni se instalan). Windows Update los
+                // publica como controladores; las actualizaciones del sistema (Secure Boot incluido) no se tocan.
+                if (!firmware && type == 2 && IsFirmwareOffer(Com.Str(u, "Title"), Com.Str(u, "DriverClass"), Com.Str(u, "DriverHardwareID")))
+                {
+                    if (optional) optionalCount--;
+                    firmwareSkipped++;
+                    Log.Info("Windows Update: «" + Com.Str(u, "Title") + "» es BIOS o firmware: no se muestra (Opciones)");
+                    continue;
+                }
                 if (type == 2)
                 {
                     var dc = DriverCandidate(u, drivers, matchedDrivers, source, optional);
@@ -98,6 +108,7 @@ namespace Actualizador.Updates
             foreach (var d in drivers)
             {
                 if (matchedDrivers.Contains(d)) continue;
+                if (!firmware && CatalogRules.IsFirmware(null, d)) continue;     // 2.0.63: el dispositivo de la BIOS/UEFI tampoco se lista
                 // los incluidos con Windows también se listan (antes sólo se contaban: «94 controladores … no se
                 // listan»), así se ven TODOS los dispositivos. El Catálogo de Microsoft Update además busca el del fabricante
                 // para los que usan el genérico, y su fila reemplaza a ésta.
@@ -147,7 +158,8 @@ namespace Actualizador.Updates
 
             notes.Add("Windows Update: " + Fmt.Plural(softwareCount, "actualización del sistema", "actualizaciones del sistema") + " y " +
                       Fmt.Plural(driverCount, "controlador", "controladores") + (softwareCount + driverCount == 1 ? " disponible" : " disponibles")
-                + (optionalCount > 0 ? " (" + Fmt.Plural(optionalCount, "opcional", "opcionales") + ": las que Windows muestra en «Actualizaciones opcionales» o como versión preliminar)" : "") + ".");
+                + (optionalCount > 0 ? " (" + Fmt.Plural(optionalCount, "opcional", "opcionales") + ": las que Windows muestra en «Actualizaciones opcionales» o como versión preliminar)" : "") +
+                (firmwareSkipped > 0 ? "; " + Fmt.Plural(firmwareSkipped, "de BIOS o firmware no se muestra", "de BIOS o firmware no se muestran") + " (Opciones)" : "") + ".");
             if (!searchedOptional) notes.Add("Esta versión del Agente de Windows Update no permite buscar las actualizaciones opcionales; sólo se listan las normales.");
             if (inbox > 0) notes.Add(Fmt.Plural(inbox, "controlador incluido", "controladores incluidos") + " con Windows (proveedor Microsoft): se actualizan con el propio Windows Update y se ven en «Al día».");
             if (!ctx.IsAdmin) notes.Add("Para instalar actualizaciones de Windows y controladores hay que ejecutar como administrador.");
@@ -556,6 +568,20 @@ namespace Actualizador.Updates
         }
 
         static readonly Regex VersionInTitle = new Regex(@"\d+(?:\.\d+){2,}", RegexOptions.Compiled);
+
+        static readonly Regex FirmwareWord = new Regex(@"\b(firmware|bios|uefi)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// 2.0.63: ¿lo que ofrece Windows Update es BIOS/UEFI o firmware? La clase de controlador «Firmware», un identificador
+        /// «UEFI\…» o el título («Intel Corporation - Firmware - 2.3.0.2», «Microsoft driver update for Surface UEFI»,
+        /// «HP Inc. - SoftwareComponent - … BIOS …»).
+        /// </summary>
+        public static bool IsFirmwareOffer(string title, string driverClass, string hardwareId)
+        {
+            if ((driverClass ?? "").Trim().Equals("Firmware", StringComparison.OrdinalIgnoreCase)) return true;
+            if ((hardwareId ?? "").StartsWith("UEFI\\", StringComparison.OrdinalIgnoreCase)) return true;
+            return FirmwareWord.IsMatch(title ?? "");
+        }
 
         /// <summary>
         /// ¿El identificador ofrecido es el instalado o uno menos específico del mismo dispositivo

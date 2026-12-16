@@ -29,7 +29,7 @@ namespace Actualizador.Cli
             public Command Command = Command.Buscar;
             public readonly List<string> Values = new List<string>();
             public HashSet<string> Kinds;
-            public bool Quiet, Betas, NoVendors, NoWingetSetup, OneRound, CloseRunning, NoRestorePoint, Interactive, IncludePages;
+            public bool Quiet, Betas, Firmware, NoVendors, NoWingetSetup, OneRound, CloseRunning, NoRestorePoint, Interactive, IncludePages;
             /// <summary>2.0.53: «actualizar --limpiar-registro» y «limpiar-registro --simular».</summary>
             public bool CleanRegistry, Simulate;
             /// <summary>--json / --csv: ruta del archivo ("-" = la salida estándar); null si no se pidió.</summary>
@@ -150,6 +150,7 @@ namespace Actualizador.Cli
                     case "--silencioso": case "--quiet": case "-q": a.Quiet = true; break;
                     case "--sin-fabricantes": a.NoVendors = true; break;
                     case "--betas": a.Betas = true; break;
+                    case "--con-firmware": a.Firmware = true; break;
                     case "--sin-instalar-winget": a.NoWingetSetup = true; break;
                     case "--una-vuelta": a.OneRound = true; break;
                     case "--cerrar-programas": a.CloseRunning = true; break;
@@ -265,6 +266,7 @@ namespace Actualizador.Cli
             var options = new UpdateOptions();
             options.QueryVendors = !a.NoVendors;
             options.IncludePreReleases = a.Betas;
+            options.IncludeFirmware = a.Firmware;
             options.InstallWinget = !a.NoWingetSetup;
             var ctx = UpdateContext.Create(options);
             if (!a.Quiet) ctx.Progress += delegate(string m) { Console.Error.WriteLine("  " + m); };
@@ -532,6 +534,7 @@ Opciones de buscar y actualizar
   --csv <archivo>        Resultado en CSV (Excel).
   --sin-fabricantes      Sólo winget, Windows Update y Microsoft Store (sin páginas oficiales ni catálogo).
   --betas                Ofrecer también las betas que publica el fabricante (opcionales; abren su página).
+  --con-firmware         Buscar también BIOS y firmware (sin esto, no se buscan ni se instalan).
   --sin-instalar-winget  No instalar winget si falta.
   --silencioso           Sin mensajes de progreso.
 
