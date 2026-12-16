@@ -32,6 +32,11 @@ namespace Actualizador.Updates
 
         readonly string path;
         readonly TimeSpan life;
+        /// <summary>
+        /// 2.0.62: hasta cuándo se conserva una respuesta vencida. Vencida no se usa como respuesta (<see cref="TryGet"/>), sólo si la
+        /// fuente falla (<see cref="TryGetStale"/>): el Catálogo de Microsoft Update respondía páginas de error y la búsqueda tardaba 5 minutos.
+        /// </summary>
+        readonly TimeSpan keep;
         readonly Dictionary<string, KeyValuePair<DateTime, string>> items = new Dictionary<string, KeyValuePair<DateTime, string>>(StringComparer.OrdinalIgnoreCase);
         bool dirty;
 
@@ -62,19 +67,31 @@ namespace Actualizador.Updates
 
         readonly string dataRoot;
 
-        QueryCache(string directory, string name, TimeSpan life, string dataRoot)
+        QueryCache(string directory, string name, TimeSpan life, string dataRoot) : this(directory, name, life, life, dataRoot) { }
+
+        QueryCache(string directory, string name, TimeSpan life, TimeSpan keep, string dataRoot)
         {
             // 2.0.60: sin carpeta segura, en memoria (no se lee ni se guarda nada).
             this.path = directory != null ? Path.Combine(directory, name + ".json") : null;
             this.life = life;
+            this.keep = keep < life ? life : keep;
             this.dataRoot = dataRoot;
         }
 
         /// <summary>Lee el archivo (sin errores: si no se puede, empieza vacío).</summary>
         public static QueryCache Open(string name, TimeSpan life)
         {
+            return Open(name, life, life);
+        }
+
+        /// <summary>
+        /// 2.0.62: como <see cref="Open(string,TimeSpan)"/>, pero las respuestas vencidas se conservan hasta <paramref name="keep"/>
+        /// para <see cref="TryGetStale"/> (cuando la fuente no responde bien).
+        /// </summary>
+        public static QueryCache Open(string name, TimeSpan life, TimeSpan keep)
+        {
             string dir = Directory;
-            var c = new QueryCache(dir, name, life, DirectoryForTests == null && !SafePaths.Elevated ? AppInfo.DataDirectory : null);
+            var c = new QueryCache(dir, name, life, keep, DirectoryForTests == null && !SafePaths.Elevated ? AppInfo.DataDirectory : null);
             if (c.path != null) c.Read(c.path, name);
             return c;
         }
@@ -111,7 +128,7 @@ namespace Actualizador.Updates
                     if (string.IsNullOrEmpty(k) || v == null || !long.TryParse(Json.Str(x, "t"), out t)) continue;
                     DateTime at;
                     try { at = new DateTime(t, DateTimeKind.Utc); } catch { continue; }
-                    if (c.Fresh(at)) c.items[k] = new KeyValuePair<DateTime, string>(at, v);
+                    if (c.Kept(at)) c.items[k] = new KeyValuePair<DateTime, string>(at, v);
                 }
                 return true;
             }
@@ -119,6 +136,8 @@ namespace Actualizador.Updates
         }
 
         bool Fresh(DateTime at) { var age = DateTime.UtcNow - at; return age >= TimeSpan.Zero && age < life; }
+
+        bool Kept(DateTime at) { var age = DateTime.UtcNow - at; return age >= TimeSpan.Zero && age < keep; }
 
         public int Count { get { lock (items) return items.Count; } }
 
@@ -135,6 +154,25 @@ namespace Actualizador.Updates
             }
         }
 
+        /// <summary>
+        /// 2.0.62: la respuesta guardada aunque esté vencida (hasta lo que se conserva), con la hora (UTC) en que se guardó. Sólo para
+        /// cuando la fuente no respondió bien: es lo último que se supo, no una respuesta nueva.
+        /// </summary>
+        public bool TryGetStale(string key, out string value, out DateTime savedUtc)
+        {
+            value = null;
+            savedUtc = DateTime.MinValue;
+            if (string.IsNullOrEmpty(key)) return false;
+            lock (items)
+            {
+                KeyValuePair<DateTime, string> e;
+                if (!items.TryGetValue(key, out e) || !Kept(e.Key)) return false;
+                value = e.Value;
+                savedUtc = e.Key;
+                return true;
+            }
+        }
+
         public void Put(string key, string value)
         {
             if (string.IsNullOrEmpty(key) || value == null || value.Length > MaxValue) return;
@@ -143,6 +181,12 @@ namespace Actualizador.Updates
                 items[key] = new KeyValuePair<DateTime, string>(DateTime.UtcNow, value);
                 dirty = true;
             }
+        }
+
+        /// <summary>Sólo para las pruebas: una respuesta guardada a otra hora.</summary>
+        internal void PutForTests(string key, string value, DateTime savedUtc)
+        {
+            lock (items) { items[key] = new KeyValuePair<DateTime, string>(savedUtc, value); dirty = true; }
         }
 
         /// <summary>Guarda si cambió (las más nuevas primero, hasta <see cref="MaxEntries"/>).</summary>
@@ -158,7 +202,7 @@ namespace Actualizador.Updates
             }
             try
             {
-                list.RemoveAll(delegate(KeyValuePair<string, KeyValuePair<DateTime, string>> e) { return !Fresh(e.Value.Key); });
+                list.RemoveAll(delegate(KeyValuePair<string, KeyValuePair<DateTime, string>> e) { return !Kept(e.Value.Key); });
                 list.Sort(delegate(KeyValuePair<string, KeyValuePair<DateTime, string>> a, KeyValuePair<string, KeyValuePair<DateTime, string>> b) { return b.Value.Key.CompareTo(a.Value.Key); });
                 if (list.Count > MaxEntries) list.RemoveRange(MaxEntries, list.Count - MaxEntries);
                 var arr = new List<object>();

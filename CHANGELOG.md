@@ -1,5 +1,25 @@
 # Cambios
 
+## 2.0.62
+
+Pedido del usuario (16/12/2026): «tarda mucho en hacer el escaneo de programas». Los registros del 10/12/2026 lo explican: «Búsqueda
+de actualizaciones: 4 min 56 s (inventario 4 s, winget 19 s, … Catálogo de Microsoft Update 4 min 50 s …)». Casi todo el tiempo era la
+comparación de controladores con el Catálogo de Microsoft Update; con el catálogo respondiendo bien, la búsqueda tardaba de 16 a 45 s.
+
+- **El catálogo con errores ya no demora la búsqueda.** Desde el 23/11 el catálogo contestaba en rachas páginas sin la lista ni «no hay
+  resultados», y cada consulta se repetía dos veces más con 4 y 10 s de espera (41 dispositivos, hasta 3 consultas cada uno). En 14
+  búsquedas, de 464 consultas repetidas sólo 1 respondió bien al repetirla. Ahora no se repite: si las primeras 3 consultas fallan (o 4
+  seguidas en cualquier momento) se deja de consultar en esa búsqueda, y si falló hace menos de una hora, con la primera falla.
+- **Lo que no se pudo consultar se compara con lo que el catálogo respondió en los últimos 14 días**, en vez de quedar sin comparar o
+  esperar minutos. Una nota dice de cuándo es lo usado; en la búsqueda siguiente se vuelve a consultar.
+- Lo consultado vale 24 horas (antes 12: el catálogo publica unas veces por semana); la comparación tiene un tope de 3 minutos (antes 8)
+  y cada consulta espera 20 s como mucho (antes 45). La arquitectura de cada paquete se guarda y no se vuelve a pedir.
+- El registro ahora dice qué respondió el catálogo (número de error 8DD…, texto visible y tamaño) en vez de los primeros 200 caracteres,
+  que eran el encabezado de cualquier página.
+
+Pruebas nuevas (Pruebas2062.cs): catálogo con errores (pocas consultas, sin esperas), comparación con lo guardado, falla suelta sin
+cortar nada, consultas vencidas conservadas y página inválida legible.
+
 ## 2.0.61
 
 Diagnóstico del usuario (10/12/2026 17:54, «0 correctas, 3 con error»): ninguna de las tres era un error de verdad del equipo.

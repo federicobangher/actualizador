@@ -190,6 +190,38 @@ namespace Actualizador.Updates
             return list;
         }
 
+        static readonly Regex ErrorNumberRx = new Regex(@"\b8DD[0-9A-F]{5}\b", RX);
+        static readonly Regex HiddenRx = new Regex(@"<(script|style|noscript)\b.*?</\1\s*>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// 2.0.62: qué dice una página del catálogo que no es ni una lista ni «no hay resultados», para el registro. Antes se anotaban sus
+        /// primeros 200 caracteres, que son los de cualquier página del catálogo (el DOCTYPE): en las búsquedas de 5 minutos del 10/12/2026
+        /// había 52 «respuesta incompleta» y ninguna decía qué había pasado. Ahora: el número de error del catálogo (8DD…), si es su página
+        /// de error, el texto visible (sin el encabezado común) y el tamaño.
+        /// </summary>
+        public static string DescribeBadPage(string html)
+        {
+            html = html ?? "";
+            if (html.Trim().Length == 0) return "página vacía";
+            var parts = new List<string>();
+            var code = ErrorNumberRx.Match(html);
+            if (code.Success) parts.Add("error " + code.Value.ToUpperInvariant());
+            if (html.IndexOf("errorPageDisplayedError", StringComparison.OrdinalIgnoreCase) >= 0) parts.Add("página de error del catálogo");
+            string text = HiddenRx.Replace(html.Length > 400000 ? html.Substring(0, 400000) : html, " ");
+            text = WebUtility.HtmlDecode(SpaceRx.Replace(TagRx.Replace(text, " "), " ")).Trim();
+            // El encabezado de todas las páginas: «Microsoft Update Catalog … FAQ | help Search view basket ( 0 )».
+            int basket = text.IndexOf("view basket", StringComparison.OrdinalIgnoreCase);
+            if (basket >= 0)
+            {
+                int close = text.IndexOf(')', basket);
+                if (close > basket && close - basket < 30) text = text.Substring(close + 1).Trim();
+            }
+            if (text.Length > 160) text = text.Substring(0, 160) + "…";
+            parts.Add(text.Length > 0 ? "«" + text + "»" : "sin texto visible");
+            parts.Add(html.Length + " caracteres");
+            return string.Join("; ", parts.ToArray());
+        }
+
         /// <summary>«9/11/2018» (el catálogo responde en inglés de EE. UU. porque se le pide así).</summary>
         public static DateTime? ParseUsDate(string s)
         {

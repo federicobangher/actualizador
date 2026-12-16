@@ -39,7 +39,13 @@ namespace Actualizador.Updates
         internal static int PacingMs = 350;
         static readonly object pacing = new object();
         static DateTime lastRequest = DateTime.MinValue;
-        static readonly TimeSpan Budget = TimeSpan.FromMinutes(8);
+        /// <summary>
+        /// Tope de la comparación con el catálogo. 2.0.62: 3 minutos (antes 8). Con el catálogo sano, 41 dispositivos tardan medio minuto;
+        /// lo que no se llegó a consultar se compara con lo que el catálogo respondió en los últimos días (<see cref="DiskCacheKeep"/>).
+        /// </summary>
+        public static readonly TimeSpan Budget = TimeSpan.FromMinutes(3);
+        /// <summary>2.0.62: espera de una consulta al catálogo (antes 45 s; responde en 1 a 3 s).</summary>
+        public const int QueryTimeoutMs = 20000;
         static readonly TimeSpan CacheLife = TimeSpan.FromHours(6);
 
         public string Name { get { return ProviderId; } }
@@ -76,28 +82,29 @@ namespace Actualizador.Updates
             Cached c;
             lock (cache)
                 if (cache.TryGetValue(url, out c) && DateTime.UtcNow - c.At < CacheLife) return c.Html;
-            string html = Http.GetString(url, 45000, CatalogRules.IsCatalogPage, "text/html");
+            string html = Http.GetString(url, QueryTimeoutMs, CatalogRules.IsCatalogPage, "text/html");
             lock (cache) cache[url] = new Cached { At = DateTime.UtcNow, Html = html };
             return html;
         }
 
-        /// <summary>Busca y valida la página; una página a medias se pide una vez más.</summary>
-        static List<CatalogEntry> Search(string query, out bool complete)
+        /// <summary>
+        /// Busca y valida la página. 2.0.62: una página a medias o de error ya NO se vuelve a pedir: en 14 búsquedas del usuario (23/11 al
+        /// 10/12/2026) se repitieron 464 consultas, cada una dos veces más con 4 y 10 segundos de espera, y sólo una respondió bien al
+        /// repetirla; eran casi todos los 5 minutos de la búsqueda. Ahora se anota qué dijo el catálogo y decide <see cref="CatalogHealth"/>.
+        /// </summary>
+        static List<CatalogEntry> Search(string query, out bool complete, out string problem)
         {
             string url = CatalogRules.SearchUrl(query);
             bool noResults;
             string html = Fetch(url);
             var rows = CatalogRules.ParseSearch(html, out noResults, out complete);
-            // Página a medias o de error (el catálogo se satura): hasta dos intentos más, cada vez más espaciados.
-            for (int retry = 0; !complete && FetchForTests == null && retry < 2; retry++)
+            problem = null;
+            if (!complete)
             {
                 lock (cache) cache.Remove(url);
-                Log.Info("Catálogo: respuesta incompleta para «" + query + "» (" + Fmt.Truncate(Regex.Replace(html ?? "", @"\s+", " "), 200) + "); se repite");
-                Thread.Sleep(retry == 0 ? 4000 : 10000);
-                html = Fetch(url);
-                rows = CatalogRules.ParseSearch(html, out noResults, out complete);
+                problem = CatalogRules.DescribeBadPage(html);
+                Log.Info("Catálogo: respuesta inválida para «" + query + "» (" + problem + ")");
             }
-            if (!complete) lock (cache) cache.Remove(url);
             return rows;
         }
 
@@ -141,12 +148,32 @@ namespace Actualizador.Updates
 
         // ------------------------------------------------------------------ Respuestas guardadas
 
-        /// <summary>Cuánto vale una consulta guardada en disco: el catálogo publica controladores unas veces por semana.</summary>
-        public static readonly TimeSpan DiskCacheLife = TimeSpan.FromHours(12);
+        /// <summary>
+        /// Cuánto vale una consulta guardada en disco: el catálogo publica controladores unas veces por semana. 2.0.62: 24 horas (antes 12):
+        /// el usuario busca varias veces por día y cada búsqueda con todo por consultar eran ~90 pedidos al catálogo.
+        /// </summary>
+        public static readonly TimeSpan DiskCacheLife = TimeSpan.FromHours(24);
+        /// <summary>
+        /// 2.0.62: lo que el catálogo respondió se conserva 14 días, pero vencido se usa sólo si ahora no responde bien (o se agotó el tiempo):
+        /// es mejor comparar con lo de hace unos días que dejar el controlador sin comparar o esperar minutos.
+        /// </summary>
+        public static readonly TimeSpan DiskCacheKeep = TimeSpan.FromDays(14);
+        /// <summary>2.0.62: si el catálogo falló hace menos que esto, la búsqueda siguiente lo deja con la primera falla (sin consultar de más).</summary>
+        public static readonly TimeSpan RecentFailure = TimeSpan.FromHours(1);
+        const string FailureKey = "estado:fallas";
         static QueryCache disk;
+        static CatalogHealth health;
+        /// <summary>Sólo para las pruebas: usar las consultas guardadas (en <c>QueryCache.DirectoryForTests</c>) también con <see cref="FetchForTests"/>.</summary>
+        internal static bool DiskInTests;
+        /// <summary>Sólo para las pruebas: el estado del catálogo en la última búsqueda.</summary>
+        internal static CatalogHealth LastHealthForTests;
 
-        /// <summary>Como <see cref="Search"/>, pero primero mira lo guardado de las últimas horas (y guarda lo completo).</summary>
-        static List<CatalogEntry> SearchCached(string query, out bool complete)
+        /// <summary>
+        /// Como <see cref="Search"/>, pero primero mira lo guardado de las últimas horas (y guarda lo completo). 2.0.62: con
+        /// <paramref name="live"/> en false (se agotó el tiempo) o el catálogo con fallas, no se consulta; si la consulta falla o no se
+        /// hizo, se usa lo que respondió en los últimos días (<see cref="DiskCacheKeep"/>), y se anota de cuándo es en <paramref name="w"/>.
+        /// </summary>
+        static List<CatalogEntry> SearchCached(string query, Work w, bool live, out bool complete)
         {
             var d = disk;
             string raw;
@@ -155,18 +182,65 @@ namespace Actualizador.Updates
                 var cached = DecodeEntries(raw);
                 if (cached != null) { complete = true; return cached; }
             }
-            var rows = Search(query, out complete);
-            if (complete && d != null) d.Put("s:" + query, EncodeEntries(rows));
-            return rows;
+            var h = health;
+            if (live && (h == null || !h.Tripped))
+            {
+                List<CatalogEntry> rows = null;
+                string problem = null;
+                Exception failure = null;
+                complete = false;
+                try { rows = Search(query, out complete, out problem); }
+                catch (Exception ex) { failure = ex; problem = Http.Describe(ex); }
+                if (complete)
+                {
+                    if (h != null) h.Success();
+                    if (d != null) d.Put("s:" + query, EncodeEntries(rows));
+                    return rows;
+                }
+                if (h != null && h.Failure(problem))
+                    Log.Info("Catálogo de Microsoft Update: " + h.Failed + " respuestas inválidas y " + h.Ok + " válidas; se deja de consultar en esta búsqueda " +
+                             "(se usa lo que respondió en los últimos " + (int)DiskCacheKeep.TotalDays + " días)");
+                List<CatalogEntry> old;
+                if (TryStale(query, w, out old)) { complete = true; return old; }
+                if (failure != null) throw failure;
+                w.Problem = problem;
+                return rows ?? new List<CatalogEntry>();
+            }
+            List<CatalogEntry> kept;
+            if (TryStale(query, w, out kept)) { complete = true; return kept; }
+            w.NotAsked = true;
+            complete = false;
+            return new List<CatalogEntry>();
         }
 
-        /// <summary>La arquitectura de una entrada (página de detalle), guardada por unas horas.</summary>
-        static string ArchitectureOf(string guid)
+        /// <summary>Lo que el catálogo respondió en los últimos días para esa consulta (vencido), y su fecha en <paramref name="w"/>.</summary>
+        static bool TryStale(string query, Work w, out List<CatalogEntry> rows)
+        {
+            rows = null;
+            var d = disk;
+            string raw;
+            DateTime at;
+            if (d == null || !d.TryGetStale("s:" + query, out raw, out at)) return false;
+            rows = DecodeEntries(raw);
+            if (rows == null) return false;
+            if (!w.StaleSince.HasValue || at < w.StaleSince.Value) w.StaleSince = at;
+            return true;
+        }
+
+        /// <summary>
+        /// La arquitectura de una entrada (página de detalle). 2.0.62: la de un paquete publicado no cambia, así que sirve la guardada de los
+        /// últimos días aunque esté vencida; sin ella y con el catálogo con fallas, no se pide (sin datos, Windows la verifica al instalar).
+        /// </summary>
+        static string ArchitectureOf(string guid, bool live)
         {
             var d = disk;
             string arch;
-            if (d != null && d.TryGet("a:" + guid, out arch)) return arch;
-            arch = CatalogRules.ParseArchitecture(Fetch(CatalogRules.DetailsUrl(guid)));
+            DateTime at;
+            if (d != null && d.TryGetStale("a:" + guid, out arch, out at)) return arch;
+            var h = health;
+            if (!live || (h != null && h.Tripped)) return "";
+            try { arch = CatalogRules.ParseArchitecture(Fetch(CatalogRules.DetailsUrl(guid))); }
+            catch (Exception ex) { if (h != null) h.Failure(Http.Describe(ex)); throw; }
             if (d != null && !string.IsNullOrEmpty(arch)) d.Put("a:" + guid, arch);
             return arch;
         }
@@ -219,6 +293,12 @@ namespace Actualizador.Updates
             public bool Generic;
             /// <summary>El dispositivo usa el controlador genérico de Windows.</summary>
             public bool Inbox;
+            /// <summary>2.0.62: se comparó con lo que el catálogo respondió ese día (UTC), porque ahora no respondió bien o no se consultó.</summary>
+            public DateTime? StaleSince;
+            /// <summary>2.0.62: qué respondió el catálogo cuando la consulta falló.</summary>
+            public string Problem;
+            /// <summary>2.0.62: no se consultó (catálogo con fallas o tiempo agotado) y no había nada guardado.</summary>
+            public bool NotAsked;
         }
 
         public void Scan(UpdateContext ctx, List<UpdateCandidate> output, List<string> notes)
@@ -249,7 +329,16 @@ namespace Actualizador.Updates
             int skipped = Math.Max(0, order.Count - MaxDevices);
             if (skipped > 0) order.RemoveRange(MaxDevices, skipped);
             ctx.Report("Catálogo de Microsoft Update: comparando " + Fmt.Plural(order.Count, "controlador", "controladores") + "…");
-            disk = FetchForTests == null ? QueryCache.Open("catalogo", DiskCacheLife) : null;
+            disk = FetchForTests == null || DiskInTests ? QueryCache.Open("catalogo", DiskCacheLife, DiskCacheKeep) : null;
+            // 2.0.62: si en la última hora el catálogo ya respondía con errores, esta búsqueda lo deja con la primera falla.
+            bool failedRecently = false;
+            {
+                string mark;
+                DateTime markAt;
+                if (disk != null && disk.TryGetStale(FailureKey, out mark, out markAt) && DateTime.UtcNow - markAt < RecentFailure) failedRecently = true;
+            }
+            health = new CatalogHealth(failedRecently);
+            LastHealthForTests = health;
             rejected = FetchForTests == null ? QueryCache.OpenMachine(QueryCache.MachineStateName, RejectedLife) : null;
             var followUp = DriverFollowUp.Snapshot.Open();
             InstalledProgram amdSuite = null;
@@ -270,7 +359,7 @@ namespace Actualizador.Updates
                     {
                         int i = Interlocked.Increment(ref next);
                         if (i >= works.Count || ctx.CancelRequested) return;
-                        if (DateTime.UtcNow > deadline) { works[i].Error = "se agotó el tiempo de la búsqueda"; continue; }
+                        // 2.0.62: pasado el tope, los que faltan se comparan con lo guardado de los últimos días (sin consultar).
                         try { Evaluate(works[i], build, server, native, deadline); }
                         catch (Exception ex) { works[i].Error = Http.Describe(ex); }
                         int n = Interlocked.Increment(ref done);
@@ -283,12 +372,27 @@ namespace Actualizador.Updates
                 th.Start();
             }
             foreach (var th in threads) while (!th.Join(500)) if (ctx.CancelRequested) break;
-            if (disk != null) { disk.Save(); disk = null; }
-            Log.Info("Catálogo de Microsoft Update: " + works.Count + " dispositivos en " + Fmt.Duration(timer.Elapsed));
+            var hs = health;
+            if (disk != null)
+            {
+                if (hs.Tripped) disk.Put(FailureKey, DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture));
+                disk.Save();
+                disk = null;
+            }
+            health = null;
+            Log.Info("Catálogo de Microsoft Update: " + works.Count + " dispositivos en " + Fmt.Duration(timer.Elapsed) +
+                     (hs.Ok + hs.Failed > 0 ? " (" + hs.Ok + " consultas válidas, " + hs.Failed + " inválidas" + (hs.Tripped ? "; se dejó de consultar" : "") + ")" : " (todo de lo guardado)"));
             ctx.ThrowIfCancelled();
 
-            int newer = 0, errors = 0, generic = 0, pending = 0;
+            int newer = 0, errors = 0, generic = 0, pending = 0, stale = 0;
+            DateTime? oldest = null;
             var errorTexts = new List<string>();
+            foreach (var w in works)
+                if (w.StaleSince.HasValue && w.Entries != null)
+                {
+                    stale += byHwid[w.Driver.HardwareId.Trim()].Count;
+                    if (!oldest.HasValue || w.StaleSince.Value < oldest.Value) oldest = w.StaleSince.Value;
+                }
             foreach (var w in works)
                 foreach (var d in byHwid[w.Driver.HardwareId.Trim()])
                 {
@@ -310,8 +414,21 @@ namespace Actualizador.Updates
                       Fmt.Plural(newer, "con versión más nueva", "con versión más nueva") + " que Windows Update no ofrece para este equipo" +
                       (generic > 0 ? " (" + generic + " encontrada" + (generic == 1 ? "" : "s") + " sólo por el modelo del chip)" : "") + ". Se muestran sin marcar.");
             if (pending > 0) notes.Add(Fmt.Plural(pending, "controlador ya instalado espera", "controladores ya instalados esperan") + " el reinicio del equipo para usarse: " + DriverFollowUp.RebootHint + ".");
+            if (hs.Tripped || stale > 0)
+                notes.Add(StaleNote(hs.Tripped, stale, oldest, timer.Elapsed >= Budget));
             if (errors > 0) notes.Add("No se pudo consultar el catálogo para " + Fmt.Plural(errors, "controlador", "controladores") + ": " + Fmt.Truncate(string.Join("; ", errorTexts.ToArray()), 200) + ".");
             if (skipped > 0) notes.Add(Fmt.Plural(skipped, "controlador quedó", "controladores quedaron") + " sin comparar con el catálogo (se comparan como mucho " + MaxDevices + " por búsqueda).");
+        }
+
+        /// <summary>2.0.62: la nota cuando el catálogo falló o se agotó el tiempo y se comparó con lo que respondió antes.</summary>
+        public static string StaleNote(bool tripped, int stale, DateTime? oldestUtc, bool outOfTime)
+        {
+            string why = tripped ? "El " + SourceName + " respondía con errores y se dejó de consultar para no demorar la búsqueda"
+                       : outOfTime ? "La comparación con el " + SourceName + " llegó a su tope de " + (int)Budget.TotalMinutes + " minutos"
+                       : "El " + SourceName + " no respondió bien a algunas consultas";
+            if (stale <= 0) return why + ". Se vuelve a consultar en la próxima búsqueda.";
+            return why + ": " + Fmt.Plural(stale, "controlador se comparó", "controladores se compararon") + " con lo que respondió " +
+                   (oldestUtc.HasValue ? "desde el " + Fmt.Date(oldestUtc.Value.ToLocalTime()) : "en los últimos días") + ". Se vuelve a consultar en la próxima búsqueda.";
         }
 
         /// <summary>
@@ -323,16 +440,14 @@ namespace Actualizador.Updates
         {
             var d = w.Driver;
             List<CatalogEntry> entries = null;
-            bool anyComplete = false;
+            bool anyComplete = false, late = false;
             foreach (var q in CatalogRules.QueriesFor(d.HardwareId))
             {
-                if (DateTime.UtcNow > deadline)
-                {
-                    if (!anyComplete) { w.Error = "se agotó el tiempo de la búsqueda"; return; }
-                    break;      // con lo que ya respondió alcanza
-                }
+                bool live = DateTime.UtcNow <= deadline;
+                if (!live && anyComplete) break;      // con lo que ya respondió alcanza
+                late |= !live;
                 bool complete;
-                var rows = SearchCached(q.Key, out complete);
+                var rows = SearchCached(q.Key, w, live, out complete);
                 anyComplete |= complete;
                 if (!complete) continue;
                 foreach (var r in rows) r.Generic = q.Value;
@@ -340,7 +455,15 @@ namespace Actualizador.Updates
                 if (CatalogRules.AnyApplicable(rows, d, build, server)) { entries = rows; w.Generic = q.Value; break; }
                 if (entries == null && rows.Count > 0) entries = rows;
             }
-            if (!anyComplete) { w.Error = "el catálogo no devolvió una respuesta válida"; return; }
+            if (!anyComplete)
+            {
+                var h = health;
+                w.Error = w.Problem != null ? "el catálogo no devolvió una respuesta válida"
+                        : late ? "se agotó el tiempo de la búsqueda"
+                        : w.NotAsked && h != null && h.Tripped ? "el catálogo respondía con errores y se dejó de consultar para no demorar la búsqueda"
+                        : "el catálogo no devolvió una respuesta válida";
+                return;
+            }
             w.Entries = entries ?? new List<CatalogEntry>();
             int looked = 0;
             w.Inbox = InventoryLoader.IsInboxDriver(d);
@@ -349,10 +472,10 @@ namespace Actualizador.Updates
             {
                 // La arquitectura está en la página de detalle: se mira sólo para las mejores.
                 string arch = "";
-                if (looked < 3 && DateTime.UtcNow <= deadline)
+                if (looked < 3)
                 {
                     looked++;
-                    try { arch = ArchitectureOf(e.Guid); }
+                    try { arch = ArchitectureOf(e.Guid, DateTime.UtcNow <= deadline); }
                     catch (Exception ex) { Log.Info("Catálogo: detalle de " + e.Guid + ": " + Http.Describe(ex)); }
                 }
                 if (!CatalogRules.ArchMatches(arch, native)) continue;
@@ -1114,6 +1237,53 @@ namespace Actualizador.Updates
             }
             catch (Exception ex) { Log.Warn("Versión del controlador de " + deviceId + ": " + ex.Message); }
             return "";
+        }
+    }
+
+    /// <summary>
+    /// 2.0.62: si el Catálogo de Microsoft Update está respondiendo páginas de error, se deja de consultar en esa búsqueda. Diagnóstico del
+    /// usuario (10/12/2026): «Búsqueda de actualizaciones: 4 min 56 s (… Catálogo de Microsoft Update 4 min 50 s …)»; desde el 23/11 el
+    /// catálogo le contestaba páginas sin la lista ni «no hay resultados» en rachas, y cada consulta se repetía dos veces con esperas de 4 y
+    /// 10 segundos para 41 dispositivos con hasta 3 variantes cada uno. Ahora: con <see cref="TripAfterConsecutive"/> fallas seguidas, o
+    /// <see cref="TripAtStartAfter"/> sin ninguna respuesta válida todavía (1 si falló hace menos de una hora), se deja de consultar y lo que
+    /// falta se compara con lo guardado de los últimos días.
+    /// </summary>
+    public sealed class CatalogHealth
+    {
+        public const int TripAfterConsecutive = 4;
+        public const int TripAtStartAfter = 3;
+        readonly object gate = new object();
+        readonly bool failedRecently;
+        int consecutive, ok, failed;
+        bool tripped;
+        string lastProblem;
+
+        public CatalogHealth(bool failedRecently) { this.failedRecently = failedRecently; }
+
+        public bool Tripped { get { lock (gate) return tripped; } }
+        public int Ok { get { lock (gate) return ok; } }
+        public int Failed { get { lock (gate) return failed; } }
+        public bool FailedRecently { get { return failedRecently; } }
+        public string LastProblem { get { lock (gate) return lastProblem; } }
+
+        public void Success()
+        {
+            lock (gate) { ok++; consecutive = 0; }
+        }
+
+        /// <summary>Anota una falla. true sólo la vez que con esta falla se deja de consultar.</summary>
+        public bool Failure(string problem)
+        {
+            lock (gate)
+            {
+                failed++;
+                consecutive++;
+                if (!string.IsNullOrEmpty(problem)) lastProblem = problem;
+                if (tripped) return false;
+                int atStart = failedRecently ? 1 : TripAtStartAfter;
+                if (consecutive >= TripAfterConsecutive || (ok == 0 && failed >= atStart)) { tripped = true; return true; }
+                return false;
+            }
         }
     }
 }

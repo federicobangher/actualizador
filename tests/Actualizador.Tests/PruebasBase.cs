@@ -504,6 +504,11 @@ namespace Actualizador.Tests
             Run("Windows Update «En curso» (sin error): pendiente o requiere reiniciar, no «Falló»", TestWindowsUpdateEnCurso2061);
             Run("Epic Games Launcher y Steam: nunca se aconseja ni se hace desinstalarlos (borra los juegos)", TestEpicNoSeDesinstala2061);
             Run("versión 2.0.61", TestVersion2061);
+            // --- 2.0.62: «tarda mucho en hacer el escaneo» (Pruebas2062.cs)
+            Run("Catálogo: estado de la búsqueda, página inválida legible y consultas vencidas guardadas", TestCatalogoSaludYPagina2062);
+            Run("Catálogo con errores: se deja de consultar enseguida, sin repetir con esperas", TestCatalogoConFallasNoDemora2062);
+            Run("Catálogo con errores: se compara con lo que respondió en los últimos días", TestCatalogoUsaLoGuardado2062);
+            Run("versión 2.0.62", TestVersion2062);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;
