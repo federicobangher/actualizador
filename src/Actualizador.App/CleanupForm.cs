@@ -12,6 +12,16 @@ namespace Actualizador.App
 {
     sealed class CleanupForm : Form
     {
+        // 2.0.64: las fuentes que crea esta ventana se liberan con ella (antes quedaban hasta cerrar el programa: GDI).
+        readonly System.Collections.Generic.List<Font> ownFonts = new System.Collections.Generic.List<Font>();
+        Font Own(Font f) { ownFonts.Add(f); return f; }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { foreach (var f in ownFonts) f.Dispose(); ownFonts.Clear(); }
+            base.Dispose(disposing);
+        }
+
         readonly DataGridView grid = new DataGridView();
         readonly CheckBox chkRestore = new CheckBox();
         readonly Label count = new Label();
@@ -39,7 +49,7 @@ namespace Actualizador.App
             top.Padding = new Padding(S(16), S(12), S(16), S(8));
             var title = new Label();
             title.AutoSize = true;
-            title.Font = new Font(Font.FontFamily, Font.Size + 2, FontStyle.Bold);
+            title.Font = Own(new Font(Font.FontFamily, Font.Size + 2, FontStyle.Bold));
             title.Text = "Entradas viejas que quedaron después de actualizar";
             title.Location = new Point(S(16), S(12));
             var lblNotes = new Label();
@@ -72,7 +82,7 @@ namespace Actualizador.App
             grid.ColumnHeadersHeight = S(32);
             grid.RowTemplate.Height = S(28);
             grid.DefaultCellStyle.Padding = new Padding(S(4), 0, S(4), 0);
-            grid.ColumnHeadersDefaultCellStyle.Font = new Font(Font, FontStyle.Bold);
+            grid.ColumnHeadersDefaultCellStyle.Font = Own(new Font(Font, FontStyle.Bold));
             grid.ShowCellToolTips = true;
             try { typeof(DataGridView).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(grid, true, null); } catch { }
             var chk = new DataGridViewCheckBoxColumn();
@@ -141,7 +151,7 @@ namespace Actualizador.App
             ok.Text = "Limpiar";
             ok.DialogResult = DialogResult.OK;
             ok.Size = new Size(S(120), S(34));
-            ok.Font = new Font(Font, FontStyle.Bold);
+            ok.Font = Own(new Font(Font, FontStyle.Bold));
             Theme.SetRole(ok, Theme.Role.Good);
             var cancel = new Button();
             cancel.Text = "Cancelar";

@@ -24,8 +24,14 @@ namespace Actualizador.App
             AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e)
             {
                 var ex = e.ExceptionObject as Exception;
-                Log.Error("Excepción no controlada", ex);
+                SessionWatch.NoteCrash(ex);     // 2.0.64: queda en la marca de la sesión, para contarlo al volver a abrir
+                Log.Error("Excepción no controlada" + (e.IsTerminating ? " (el programa se cierra)" : ""), ex);
                 ShowFatal("Actualizador se cerró por un error inesperado.", ex);
+            };
+            // 2.0.64: un cierre que no pasa por la ventana (Environment.Exit, fin del proceso desde otro lado con aviso) queda anotado.
+            AppDomain.CurrentDomain.ProcessExit += delegate
+            {
+                if (SessionWatch.Active) Log.Warn("El proceso de Actualizador termina sin que se haya cerrado la ventana.");
             };
             try
             {
@@ -58,7 +64,11 @@ namespace Actualizador.App
                     }
                     catch (Exception ex) { Log.Info("Portable: no se pudieron borrar archivos viejos: " + ex.Message); }
                 }
+                // 2.0.64: la marca de esta sesión, y las anteriores que terminaron sin cerrarse (se revisan con la ventana ya abierta).
+                PreviousSessions = SessionWatch.Begin(AppInfo.MachineDataDirectory, AppInfo.Version, ThisProcessId(), ThisProcessStartUtc(), ProcessStartUtc);
                 Application.Run(new MainForm(GuiSettings.Load(), args));
+                SessionWatch.End();
+                Log.Info("Actualizador cerrado" + (MainForm.CloseNote != null ? " (" + MainForm.CloseNote + ")" : "") + ".");
                 return 0;
             }
             catch (Exception ex)
@@ -69,7 +79,35 @@ namespace Actualizador.App
             }
         }
 
-        /// <summary>Último recurso: que el error se vea en vez de cerrar en silencio.</summary>
+        /// <summary>2.0.64: las sesiones anteriores que terminaron sin cerrarse (las revisa la ventana al abrir).</summary>
+        public static List<SessionWatch.Ended> PreviousSessions = new List<SessionWatch.Ended>();
+
+        static int ThisProcessId()
+        {
+            using (var p = Process.GetCurrentProcess()) return p.Id;
+        }
+
+        static DateTime ThisProcessStartUtc()
+        {
+            try { using (var p = Process.GetCurrentProcess()) return p.StartTime.ToUniversalTime(); }
+            catch { return DateTime.UtcNow; }
+        }
+
+        /// <summary>¿Sigue abierto ese proceso de Actualizador? null si no; su hora de inicio (UTC), o MinValue si no se puede saber.</summary>
+        static DateTime? ProcessStartUtc(int pid)
+        {
+            try
+            {
+                using (var p = Process.GetProcessById(pid))
+                {
+                    if (!p.ProcessName.Equals(AppInfo.Name, StringComparison.OrdinalIgnoreCase)) return null;
+                    try { return p.StartTime.ToUniversalTime(); }
+                    catch { return DateTime.MinValue; }
+                }
+            }
+            catch { return null; }      // ya no existe
+        }
+
         /// <summary>
         /// 2.0.39: prueba de arranque de la portable recién armada, sin mostrar nada: carga .NET y WinForms (sin las bibliotecas de WPF que
         /// ya no lleva), crea una ventana sin mostrarla y escribe en <paramref name="report"/> la versión y dónde guarda los datos. 0 si anduvo.
@@ -96,6 +134,7 @@ namespace Actualizador.App
             }
         }
 
+        /// <summary>Último recurso: que el error se vea en vez de cerrar en silencio.</summary>
         static void ShowFatal(string title, Exception ex)
         {
             try

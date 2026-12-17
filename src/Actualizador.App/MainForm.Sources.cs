@@ -53,8 +53,10 @@ namespace Actualizador.App
             lblStatus.Text = "Leyendo la versión de «" + Fmt.Truncate(name, 50) + "» en " + new Uri(saved).Host + "…";
             var t = new Thread(delegate()
             {
-                string error;
-                var reading = SiteVersions.ReadPage(saved, name, publisher, installed, out error);
+                string error = null;
+                SiteReading reading = null;
+                try { reading = SiteVersions.ReadPage(saved, name, publisher, installed, out error); }
+                catch (Exception ex) { error = Http.Describe(ex); Log.Warn("Página de «" + name + "»: " + error); }
                 InstalledProgram prog = null;
                 try { foreach (var x in InventoryLoader.EnsurePrograms(ctx)) if (x.Name != null && x.Name.Trim().Equals(name.Trim(), StringComparison.OrdinalIgnoreCase)) { prog = x; break; } }
                 catch (Exception ex) { Log.Warn("Programa de la fila: " + ex.Message); }

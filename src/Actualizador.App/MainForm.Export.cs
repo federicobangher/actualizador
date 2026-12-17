@@ -173,6 +173,7 @@ namespace Actualizador.App
                 using (System.Diagnostics.Process.Start(psi)) { }
                 Log.Info("Desinstalación pedida desde la ventana: " + script);
                 closingForElevation = true;   // cerrar sin preguntar
+                closeWhy = "para desinstalarse";
                 Close();
             }
             catch (Exception ex)
@@ -200,7 +201,7 @@ namespace Actualizador.App
                     // El tema elegido en Opciones se aplica ya.
                     Theme.Set(Theme.Parse(settings.Theme));
                     ApplyTheme();
-                    if (f.InstallRequested != null) { newVersion = f.InstallRequested; InstallNewVersion(); }
+                    if (f.InstallRequested != null) { newVersion = f.InstallRequested; InstallNewVersion(true); }
                 }
         }
 

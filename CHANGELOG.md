@@ -1,5 +1,29 @@
 # Cambios
 
+## 2.0.64
+
+Pedido del usuario (17/12/2026): «fijate por qué después de un rato de uso el programa se cierra solo» (en otra computadora, no en la
+que se pudo revisar: en esa, los registros del 8 al 16/12 no tienen ningún cierre por error). Hasta ahora el registro sólo anotaba
+cuándo se abría Actualizador: un cierre del usuario, uno de Windows, una actualización propia y un proceso que se cayó se veían iguales.
+
+- **Ahora queda anotado por qué se cerró.** Cada ventana deja una marca y la borra al cerrarse bien. Si al abrir hay una marca de una
+  ventana que ya no existe, esa vez se cerró sola: se anota qué estaba haciendo (lo último que mostraba), el error si llegó a anotarlo
+  y lo que Windows registró de Actualizador.exe desde entonces (errores de la aplicación y de .NET con la excepción, cuelgues, apagados
+  inesperados y reinicios), y se avisa en la barra de estado. El diagnóstico (Más › Generar diagnóstico) lo incluye.
+- El registro dice cómo se cerró cada ventana: el usuario, Windows al apagarse, el Administrador de tareas, o el programa para
+  instalar su versión nueva, abrirse como administrador o desinstalarse.
+- **La versión nueva que se baja sola ya no cierra la ventana mientras se usa.** Al abrir, si hay una versión nueva, se bajaba y la
+  ventana se cerraba sola (y se volvía a abrir) aunque el usuario ya estuviera trabajando: con cuatro versiones publicadas en la
+  semana, eso pasaba en cada equipo. Ahora, si mientras se baja el usuario tocó la ventana o hay otra abierta, queda lista y se
+  instala cuando se cierra el programa (o ya, desde «Más»).
+- Con otra ventana de Actualizador abierta no se instala sola: el instalador cierra a la fuerza todas las ventanas abiertas, y la
+  otra se cerraba «sola».
+- Ningún hilo en segundo plano de la ventana puede cerrar el programa con una excepción (buscar la versión nueva desde Opciones, bajarla
+  y leer la página de un programa no la atrapaban).
+- Opciones liberaba mal sus ayudas (cinco ventanas nuevas cada vez que se abría) y los diálogos sus fuentes: ahora se liberan al cerrarse.
+
+Pruebas nuevas (Pruebas2064.cs).
+
 ## 2.0.63
 
 Pedido del usuario (16/12/2026): «quiero que NO actualice firmware NI bios, eso que no busque, así de paso se acelera el proceso».

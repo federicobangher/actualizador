@@ -10,6 +10,16 @@ namespace Actualizador.App
 {
     sealed class HistoryForm : Form
     {
+        // 2.0.64: las fuentes que crea esta ventana se liberan con ella (antes quedaban hasta cerrar el programa: GDI).
+        readonly System.Collections.Generic.List<Font> ownFonts = new System.Collections.Generic.List<Font>();
+        Font Own(Font f) { ownFonts.Add(f); return f; }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { foreach (var f in ownFonts) f.Dispose(); ownFonts.Clear(); }
+            base.Dispose(disposing);
+        }
+
         readonly TableData table;
         readonly DataGridView grid = new DataGridView();
         readonly TextBox filter = new TextBox();
@@ -73,7 +83,7 @@ namespace Actualizador.App
             grid.ColumnHeadersHeight = S(32);
             grid.RowTemplate.Height = S(28);
             grid.DefaultCellStyle.Padding = new Padding(S(4), 0, S(4), 0);
-            grid.ColumnHeadersDefaultCellStyle.Font = new Font(Font, FontStyle.Bold);
+            grid.ColumnHeadersDefaultCellStyle.Font = Own(new Font(Font, FontStyle.Bold));
             try { typeof(DataGridView).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(grid, true, null); } catch { }
             foreach (string col in table.Columns)
             {

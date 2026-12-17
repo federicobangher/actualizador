@@ -30,6 +30,14 @@ namespace Actualizador.App
         readonly CheckBox vendors = new CheckBox();
         readonly CheckBox betas = new CheckBox();
         readonly CheckBox firmware = new CheckBox();
+        /// <summary>2.0.64: un solo ToolTip para la ventana, que se libera con ella (antes uno nuevo por casilla cada vez que se abría).</summary>
+        readonly ToolTip tips = new ToolTip();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) tips.Dispose();
+            base.Dispose(disposing);
+        }
         readonly CheckBox installWinget = new CheckBox();
         readonly ComboBox theme = new ComboBox();
         // Revisión programada
@@ -130,19 +138,19 @@ namespace Actualizador.App
 
             vendors.Text = "Consultar los sitios de los fabricantes y el Catálogo de Microsoft Update";
             vendors.AutoSize = true; vendors.Checked = settings.QueryVendors;
-            new ToolTip().SetToolTip(vendors, "Office, Vivaldi, Adobe, Samsung, GitHub y los controladores del Catálogo de Microsoft Update. Desmarcala en redes que sólo permiten winget, Windows Update y Microsoft Store.");
+            tips.SetToolTip(vendors, "Office, Vivaldi, Adobe, Samsung, GitHub y los controladores del Catálogo de Microsoft Update. Desmarcala en redes que sólo permiten winget, Windows Update y Microsoft Store.");
             outer.Controls.Add(vendors);
             betas.Text = "Ofrecer también las betas que publica el fabricante (por ejemplo, Cura 5.14.0-beta)";
             betas.AutoSize = true; betas.Checked = settings.OfferBetas;
             betas.Margin = new Padding(20, 4, 3, 0);
-            new ToolTip().SetToolTip(betas, "Las betas pueden tener errores. Quedan entre las opcionales: nunca se marcan solas ni entran en «Actualizar todo», " +
+            tips.SetToolTip(betas, "Las betas pueden tener errores. Quedan entre las opcionales: nunca se marcan solas ni entran en «Actualizar todo», " +
                 "y al actualizarlas se abre la página del fabricante para descargarlas. Desmarcada, una beta sólo se menciona en el detalle del programa.");
             outer.Controls.Add(betas);
             // 2.0.63: BIOS y firmware, desmarcado de fábrica.
             firmware.Text = "Buscar también BIOS y firmware (no recomendado)";
             firmware.AutoSize = true; firmware.Checked = settings.IncludeFirmware;
             firmware.Margin = new Padding(3, 8, 3, 0);
-            new ToolTip().SetToolTip(firmware, "Desmarcada, no se consulta la herramienta del fabricante del equipo (Dell, HP, Lenovo) y lo que Windows Update ofrece " +
+            tips.SetToolTip(firmware, "Desmarcada, no se consulta la herramienta del fabricante del equipo (Dell, HP, Lenovo) y lo que Windows Update ofrece " +
                 "de BIOS o firmware no se muestra ni se instala: la búsqueda es más rápida y nada toca la BIOS. El Catálogo de Microsoft Update nunca compara firmware.");
             outer.Controls.Add(firmware);
 
@@ -150,7 +158,7 @@ namespace Actualizador.App
             installWinget.Text = "Si winget no está instalado, instalarlo automáticamente (como administrador)";
             installWinget.AutoSize = true; installWinget.Checked = settings.InstallWinget;
             installWinget.Margin = new Padding(3, 8, 3, 0);
-            new ToolTip().SetToolTip(installWinget, "Sin winget no se pueden comparar ni actualizar los programas (pasa en Windows LTSC o sin Microsoft Store). " +
+            tips.SetToolTip(installWinget, "Sin winget no se pueden comparar ni actualizar los programas (pasa en Windows LTSC o sin Microsoft Store). " +
                 "Se baja de github.com/microsoft/winget-cli, la fuente oficial de Microsoft, y se instala sólo si coincide el SHA-256 publicado.");
             outer.Controls.Add(installWinget);
             // las búsquedas por nombre en winget y las del Catálogo de Microsoft Update se guardan unas horas.
@@ -160,7 +168,7 @@ namespace Actualizador.App
                 RecentPages.Clear();
                 MessageBox.Show(this, n == 0 ? "No había consultas guardadas." : "Listo: la próxima búsqueda consulta todo de nuevo (tarda más).", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
             });
-            new ToolTip().SetToolTip(forget, "Para que la búsqueda sea más rápida, lo que winget y el Catálogo de Microsoft Update contestan se guarda unas horas. " +
+            tips.SetToolTip(forget, "Para que la búsqueda sea más rápida, lo que winget y el Catálogo de Microsoft Update contestan se guarda unas horas. " +
                 "Con esto se vuelve a consultar todo en la próxima búsqueda.");
             outer.Controls.Add(forget);
             if (policy.LockSettings || !policy.IsSourceAllowed("github")) { betas.Checked = false; betas.Enabled = false; }
@@ -396,8 +404,10 @@ namespace Actualizador.App
             var form = this;
             var t = new Thread(delegate()
             {
-                var r = SelfUpdate.Check(src, AppInfo.Version);
-                SelfUpdate.Save(SelfUpdate.StatePath, r, src);
+                // 2.0.64: nada de un hilo en segundo plano puede cerrar el programa (una excepción sin atrapar ahí lo termina).
+                SelfUpdate.Result r;
+                try { r = SelfUpdate.Check(src, AppInfo.Version); SelfUpdate.Save(SelfUpdate.StatePath, r, src); }
+                catch (Exception ex) { r = new SelfUpdate.Result { Error = ex.Message }; Log.Warn("Versión nueva (Opciones): " + ex.Message); }
                 try
                 {
                     form.BeginInvoke((Action)delegate

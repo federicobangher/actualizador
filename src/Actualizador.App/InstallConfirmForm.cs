@@ -15,6 +15,16 @@ namespace Actualizador.App
     /// </summary>
     sealed class InstallConfirmForm : Form
     {
+        // 2.0.64: las fuentes que crea esta ventana se liberan con ella (antes quedaban hasta cerrar el programa: GDI).
+        readonly System.Collections.Generic.List<Font> ownFonts = new System.Collections.Generic.List<Font>();
+        Font Own(Font f) { ownFonts.Add(f); return f; }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { foreach (var f in ownFonts) f.Dispose(); ownFonts.Clear(); }
+            base.Dispose(disposing);
+        }
+
         readonly CheckBox chkClose = new CheckBox(), chkForce = new CheckBox(), chkRestore = new CheckBox(), chkInteractive = new CheckBox(), chkRounds = new CheckBox(), chkClean = new CheckBox();
 
         public bool CloseRunning { get { return chkClose.Visible && chkClose.Checked; } }
@@ -51,7 +61,7 @@ namespace Actualizador.App
 
             var title = new Label();
             title.Text = "Se va a actualizar:";
-            title.Font = new Font(Font.FontFamily, Font.Size + 2, FontStyle.Bold);
+            title.Font = Own(new Font(Font.FontFamily, Font.Size + 2, FontStyle.Bold));
             title.AutoSize = true;
             layout.Controls.Add(title);
 
@@ -132,7 +142,7 @@ namespace Actualizador.App
             ok.Text = "Actualizar";
             ok.DialogResult = DialogResult.OK;
             ok.Size = new Size(S(120), S(32));
-            ok.Font = new Font(Font, FontStyle.Bold);
+            ok.Font = Own(new Font(Font, FontStyle.Bold));
             Theme.SetRole(ok, Theme.Role.Good);
             var cancel = new Button();
             cancel.Text = "Cancelar";

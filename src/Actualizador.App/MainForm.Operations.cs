@@ -26,7 +26,7 @@ namespace Actualizador.App
             var ctx = UpdateContext.Create(settings.ToOptions());
             // Sólo los mensajes de la operación en curso: un hilo de una búsqueda cancelada que sigue
             // terminando (Windows Update no se puede interrumpir) no pisa la barra de estado.
-            ctx.Progress += delegate(string m) { if (busyCtx == ctx) pendingStatus = m; };
+            ctx.Progress += delegate(string m) { if (busyCtx == ctx) { pendingStatus = m; SessionWatch.Note(m); } };
             return ctx;
         }
 
@@ -38,6 +38,9 @@ namespace Actualizador.App
 
         void SetBusy(bool value, UpdateContext ctx, string message)
         {
+            // 2.0.64: qué está haciendo, por si se cierra sin querer (ver SessionWatch).
+            SessionWatch.Note(value ? (message ?? "trabajando") : "ventana abierta, sin tareas en curso");
+            if (!value) SessionWatch.Flush();
             busy = value;
             busyCtx = value ? ctx : null;
             // 2.0.21: sin nada en curso, la ventana se refresca una vez por segundo (antes cuatro, siempre).
@@ -306,7 +309,7 @@ namespace Actualizador.App
         void Elevate(string args)
         {
             if (busy) return;
-            if (Program.RestartElevated(args)) { closingForElevation = true; Close(); }
+            if (Program.RestartElevated(args)) { closingForElevation = true; closeWhy = "para abrirse como administrador"; Close(); }
         }
     }
 }

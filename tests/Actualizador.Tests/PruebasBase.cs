@@ -512,6 +512,11 @@ namespace Actualizador.Tests
             // --- 2.0.63: «que NO actualice firmware NI bios, que no busque» (Pruebas2063.cs)
             Run("BIOS y firmware: no se buscan ni se instalan (se activan en Opciones o con --con-firmware)", TestSinBiosNiFirmware2063);
             Run("versión 2.0.63", TestVersion2063);
+            // --- 2.0.64: «después de un rato de uso el programa se cierra solo» (Pruebas2064.cs)
+            Run("Sesiones que terminan sin cerrarse: qué estaba haciendo y el error", TestSesionesQueTerminanSinCerrarse2064);
+            Run("Lo que registró Windows de Actualizador.exe (errores, .NET, apagados)", TestEventosDeWindows2064);
+            Run("La versión nueva no cierra la ventana mientras se usa; hilos protegidos", TestActualizacionPropiaNoCierraEnUso2064);
+            Run("versión 2.0.64", TestVersion2064);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

@@ -181,6 +181,15 @@ namespace Actualizador.Updates
         /// </summary>
         public static string Script(string stagedDir, int pid, string powershell, string installedExe, string logFile)
         {
+            return Script(stagedDir, pid, powershell, installedExe, logFile, true);
+        }
+
+        /// <summary>
+        /// Como <see cref="Script(string,int,string,string,string)"/>. 2.0.64: con <paramref name="reopen"/> en false no vuelve a abrir
+        /// Actualizador al terminar (la versión nueva que se instala cuando el usuario cerró el programa).
+        /// </summary>
+        public static string Script(string stagedDir, int pid, string powershell, string installedExe, string logFile, bool reopen)
+        {
             if (!SystemWinget.IsSafeForCmd(stagedDir) || !SystemWinget.IsSafeForCmd(powershell) || !SystemWinget.IsSafeForCmd(installedExe) || !SystemWinget.IsSafeForCmd(logFile))
                 throw new ArgumentException("ruta no válida para el guion de instalación");
             var sb = new StringBuilder();
@@ -194,7 +203,7 @@ namespace Actualizador.Updates
             // 2.0.35: el resultado, para que la próxima vez se sepa si salió bien (la redirección adelante: «echo 0> archivo» no anda).
             sb.Append(">\"").Append(ResultFile(logFile)).Append("\" echo %ERRORLEVEL%\r\n");
             sb.Append(LeaveStaging);
-            sb.Append("start \"\" \"").Append(installedExe).Append("\"\r\n");
+            if (reopen) sb.Append("start \"\" \"").Append(installedExe).Append("\"\r\n");
             // Lo bajado ya no hace falta (queda el registro de la instalación y este guion, que pesan poco).
             sb.Append("rd /s /q \"").Append(stagedDir).Append("\" >nul 2>&1\r\n");
             sb.Append("del /q \"").Append(stagedDir).Append(".zip\" >nul 2>&1\r\n");
@@ -223,6 +232,12 @@ namespace Actualizador.Updates
         /// </summary>
         public static string PortableScript(string stagedDir, int pid, string powershell, string robocopy, string portableDir, string logFile)
         {
+            return PortableScript(stagedDir, pid, powershell, robocopy, portableDir, logFile, true);
+        }
+
+        /// <summary>Como la anterior; 2.0.64: sin volver a abrir Actualizador si <paramref name="reopen"/> es false.</summary>
+        public static string PortableScript(string stagedDir, int pid, string powershell, string robocopy, string portableDir, string logFile, bool reopen)
+        {
             foreach (string p in new[] { stagedDir, powershell, robocopy, portableDir, logFile })
                 if (!SystemWinget.IsSafeForCmd(p)) throw new ArgumentException("ruta no válida para el guion de actualización");
             string dir = portableDir.TrimEnd('\\');
@@ -239,7 +254,7 @@ namespace Actualizador.Updates
             sb.Append("if %RC% LSS 8 set RC=0\r\n");
             sb.Append(">\"").Append(ResultFile(logFile)).Append("\" echo %RC%\r\n");
             sb.Append(LeaveStaging);
-            sb.Append("start \"\" \"").Append(dir).Append("\\Actualizador.exe\"\r\n");
+            if (reopen) sb.Append("start \"\" \"").Append(dir).Append("\\Actualizador.exe\"\r\n");
             sb.Append("rd /s /q \"").Append(stagedDir).Append("\" >nul 2>&1\r\n");
             sb.Append("del /q \"").Append(stagedDir).Append(".zip\" >nul 2>&1\r\n");
             return sb.ToString();
@@ -312,6 +327,12 @@ namespace Actualizador.Updates
         /// <summary>Como <see cref="Launch(string)"/>, y anota el intento de <paramref name="version"/> (ver <see cref="PreviousFailure"/>).</summary>
         public static string Launch(string stagedDir, string version)
         {
+            return Launch(stagedDir, version, true);
+        }
+
+        /// <summary>Como <see cref="Launch(string, string)"/>; 2.0.64: con <paramref name="reopen"/> en false no vuelve a abrir Actualizador.</summary>
+        public static string Launch(string stagedDir, string version, bool reopen)
+        {
             try
             {
                 string ps = ProcessRunner.PowerShellExe;
@@ -320,9 +341,9 @@ namespace Actualizador.Updates
                 int pid = Process.GetCurrentProcess().Id;
                 string text;
                 if (AppInfo.IsPortable)
-                    text = PortableScript(stagedDir, pid, ps, Path.Combine(SafePaths.System32, "robocopy.exe"), AppInfo.ProgramDirectory, log);
+                    text = PortableScript(stagedDir, pid, ps, Path.Combine(SafePaths.System32, "robocopy.exe"), AppInfo.ProgramDirectory, log, reopen);
                 else
-                    text = Script(stagedDir, pid, ps, Path.Combine(Path.Combine(SafePaths.ProgramFiles, AppInfo.Name), AppInfo.Name + ".exe"), log);
+                    text = Script(stagedDir, pid, ps, Path.Combine(Path.Combine(SafePaths.ProgramFiles, AppInfo.Name), AppInfo.Name + ".exe"), log, reopen);
                 // 2.0.37: en UTF-8 (chcp 65001): la carpeta de la portable puede tener acentos («D:\\Programas\\Técnico»).
                 File.WriteAllText(script, text, new UTF8Encoding(false));
                 var psi = new ProcessStartInfo(Path.Combine(SafePaths.System32, "cmd.exe"), "/d /c \"" + script + "\"");
