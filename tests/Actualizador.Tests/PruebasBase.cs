@@ -517,6 +517,11 @@ namespace Actualizador.Tests
             Run("Lo que registró Windows de Actualizador.exe (errores, .NET, apagados)", TestEventosDeWindows2064);
             Run("La versión nueva no cierra la ventana mientras se usa; hilos protegidos", TestActualizacionPropiaNoCierraEnUso2064);
             Run("versión 2.0.64", TestVersion2064);
+            // --- 2.0.65: auditoría completa (Pruebas2065.cs)
+            Run("winget: «source» con las opciones que acepta (el catálogo se actualiza de verdad)", TestOrigenesDeWinget2065);
+            Run("Catálogo de Microsoft Update: «Too many search requests» deja de consultar enseguida", TestCatalogoPideEsperar2065);
+            Run("Ventana, aviso y consola: errores sin avisos anidados; compatibilidad normal sin aviso", TestAuditoriaVentanaYEntorno2065);
+            Run("versión 2.0.65", TestVersion2065);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

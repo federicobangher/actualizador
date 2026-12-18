@@ -54,6 +54,8 @@ namespace Actualizador.Cli
         public static int Main(string[] argv)
         {
             AppInfo.HardenProcess();
+            // 2.0.65 (auditoría): una excepción en un hilo en segundo plano cierra la consola; que quede en el registro.
+            AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e) { Log.Error("Excepción no controlada", e.ExceptionObject as Exception); };
             bool own = OwnConsole();
             int rc;
             try { rc = MainCore(argv); }
@@ -75,7 +77,7 @@ namespace Actualizador.Cli
         {
             try { Console.OutputEncoding = new UTF8Encoding(false); } catch { }
             Log.Init(AppInfo.LogDirectory, "cli");
-            if (ProcessRunner.RemovedAtStartup != null) Log.Warn(ProcessRunner.RemovedAtStartup);
+            if (ProcessRunner.RemovedAtStartup != null) { if (ProcessRunner.RemovedAtStartupIsRoutine) Log.Info(ProcessRunner.RemovedAtStartup); else Log.Warn(ProcessRunner.RemovedAtStartup); }
             if (AppInfo.PortableNote != null) Log.Warn(AppInfo.PortableNote);
             TextEncodings.EnsureRegistered();   // páginas de códigos de Windows (850, 1252…) en .NET 8
             Args a;

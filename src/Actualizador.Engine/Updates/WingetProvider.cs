@@ -65,6 +65,36 @@ namespace Actualizador.Updates
             get { return " --accept-source-agreements" + (Modern ? " --disable-interactivity" : ""); }
         }
 
+        /// <summary>
+        /// 2.0.65 (auditoría): las opciones para «winget source …», de la más completa a ninguna. En los registros del usuario (01/12 al
+        /// 16/12/2026, winget 1.29.380 y 1.30.320) «source update --accept-source-agreements --disable-interactivity» terminó SIEMPRE con
+        /// 0x8A150002 («argumentos de línea de comandos no válidos»): el catálogo de winget nunca se actualizó antes de buscar (2.0.52, el
+        /// pedido de no tener que buscar dos veces) y la reparación de orígenes dañados tampoco andaba. «source» no acepta
+        /// --accept-source-agreements; se prueba con --disable-interactivity y, si tampoco, sin opciones (se recuerda la que anduvo).
+        /// </summary>
+        internal static readonly string[] SourceArgVariants = { " --disable-interactivity", "" };
+        static int sourceArgsIndex;
+
+        /// <summary>«winget source …» con las opciones que acepte este winget.</summary>
+        ProcResult RunSource(string command, int timeoutMs)
+        {
+            int first = Modern ? System.Threading.Volatile.Read(ref sourceArgsIndex) : SourceArgVariants.Length - 1;
+            ProcResult r = null;
+            for (int i = first; i < SourceArgVariants.Length; i++)
+            {
+                r = RunQuery(command + SourceArgVariants[i], timeoutMs);
+                bool invalidArgs = r != null && r.Started && !r.TimedOut && unchecked((uint)r.ExitCode) == 0x8A150002;
+                if (!invalidArgs)
+                {
+                    if (Modern && i != first) System.Threading.Volatile.Write(ref sourceArgsIndex, i);
+                    return r;
+                }
+                if (i + 1 < SourceArgVariants.Length)
+                    Log.Info("winget " + command + ": no acepta «" + SourceArgVariants[i].Trim() + "» (argumentos no válidos); se prueba sin");
+            }
+            return r;
+        }
+
         ProcResult RunWinget(string args, int timeoutMs, Action<string> onLine)
         {
             return RunWinget(args, timeoutMs, onLine, null);
@@ -188,7 +218,7 @@ namespace Actualizador.Updates
         {
             ctx.Report("Los orígenes de winget están dañados; se actualizan y se vuelve a buscar…");
             Log.Warn("winget: orígenes dañados; se ejecuta «winget source update»");
-            var u = RunQuery("source update" + CommonArgs, 300000);
+            var u = RunSource("source update", 300000);
             if (u.Ok)
             {
                 notes.Add("Los orígenes de winget estaban dañados: se actualizaron («winget source update») y se buscó de nuevo.");
@@ -201,8 +231,8 @@ namespace Actualizador.Updates
                 return false;
             }
             Log.Warn("winget: «source update» no alcanzó (" + u.Describe() + "); se restablece el origen «winget»");
-            var reset = RunQuery("source reset --name winget --force" + CommonArgs, 300000);
-            var again = RunQuery("source update --name winget" + CommonArgs, 300000);
+            var reset = RunSource("source reset --name winget --force", 300000);
+            var again = RunSource("source update --name winget", 300000);
             if (reset.Ok || again.Ok)
             {
                 notes.Add("Los orígenes de winget estaban dañados: se restableció el origen oficial «winget» y se buscó de nuevo.");
@@ -248,7 +278,9 @@ namespace Actualizador.Updates
         /// <summary>Pausa antes de reintentar «source update» (las pruebas la acortan).</summary>
         internal static int SourceRetryPauseMs = 3000;
 
-        internal static void ForgetSourceRefreshForTests() { lock (sourceRefreshGate) lastSourceRefresh = DateTime.MinValue; }
+        internal static void ForgetSourceRefreshForTests() { lock (sourceRefreshGate) lastSourceRefresh = DateTime.MinValue; sourceArgsIndex = 0; }
+        /// <summary>Sólo para las pruebas: olvida cuándo se actualizó el catálogo, pero no qué opciones acepta «source».</summary>
+        internal static void ForgetSourceRefreshTimeForTests() { lock (sourceRefreshGate) lastSourceRefresh = DateTime.MinValue; }
 
         /// <summary>«winget source update», con un reintento. Se omite si ya se hizo hace menos de <see cref="SourceRefreshInterval"/> (salvo <paramref name="force"/>).</summary>
         bool RefreshSources(UpdateContext ctx, bool force, string why)
@@ -260,12 +292,12 @@ namespace Actualizador.Updates
             }
             ctx.Report("winget: actualizando su catálogo de versiones…");
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            ProcResult r = RunQuery("source update" + CommonArgs, 240000);
+            ProcResult r = RunSource("source update", 240000);
             if (!r.Ok && !r.TimedOut && !ctx.CancelRequested)
             {
                 Log.Warn("winget source update: " + r.Describe() + "; se reintenta");
                 for (int w = 0; w < SourceRetryPauseMs && !ctx.CancelRequested; w += 250) System.Threading.Thread.Sleep(Math.Min(250, SourceRetryPauseMs));
-                r = RunQuery("source update" + CommonArgs, 240000);
+                r = RunSource("source update", 240000);
             }
             bool ok = r.Ok && FailedSource(r) == null;
             if (ok) lock (sourceRefreshGate) lastSourceRefresh = DateTime.UtcNow;

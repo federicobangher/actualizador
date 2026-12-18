@@ -1,3 +1,63 @@
+# Auditoría completa (2.0.65, 17/12/2026)
+
+Pedida por el usuario («hiciste una auditoría y relevamiento full? — sí, hacelo»). Alcance: el código de la 2.0.64 (5 proyectos, 44 809
+líneas sin las pruebas: interfaz 4 365, motor 33 631, base 6 038, consola 571, aviso 204) y los guiones de instalación (864 líneas).
+
+Método:
+
+1. **Analizadores de .NET con todas las reglas** (`AnalysisMode=All`). En el código del programa no quedó ningún hallazgo de
+   confiabilidad, seguridad o uso que sea un error: los 14 avisos de recursos y condiciones se revisaron uno por uno (ver «Revisado sin
+   cambios»). Las comparaciones de texto sensibles a la configuración regional (CA1310) están todas en las pruebas, ninguna en el programa.
+2. **Un mes de registros reales** del equipo del usuario (11/11 al 16/12/2026, 32 días): todos los avisos y errores agrupados por causa,
+   y todos los códigos de salida distintos de cero de winget, instaladores y msiexec.
+3. **Revisión dirigida** de lo que puede colgar, cerrar o dañar: hilos y avisos de la ventana, esperas, recursos de Windows (GDI,
+   identificadores), análisis de datos de internet (JSON, YAML, HTML, expresiones regulares), limpieza del registro, desinstalación y los
+   guiones que corren como administrador. La 2.0.64 ya había revisado todos los puntos de cierre del programa y los 33 hilos en segundo plano.
+
+## Hallazgos y arreglos
+
+| # | Gravedad | Hallazgo | Evidencia | Arreglo |
+|---|---|---|---|---|
+| 1 | Alta | El catálogo de winget nunca se actualizaba antes de buscar (2.0.52), y la reparación de orígenes dañados tampoco andaba | `winget source update --accept-source-agreements --disable-interactivity` → 0x8A150002 («argumentos no válidos») **138 veces** del 01/12 al 16/12 (winget 1.29.380 y 1.30.320); cada búsqueda perdía 3-4 s en el intento y su reintento | `WingetProvider.RunSource`: `--disable-interactivity` y, si no lo acepta, sin opciones; recuerda lo que anduvo |
+| 2 | Media | El Catálogo de Microsoft Update limita las consultas | Registro del 16/12 (la 2.0.62 ya anota qué responde): «Too many search requests. Please wait a few minutes» después de 27 consultas en 9 s | `CatalogRules.IsThrottled` → `CatalogHealth.Throttled`: se deja de consultar con la primera respuesta de límite; nota propia. Lo consultado vale 24 h: la búsqueda siguiente completa lo que faltó |
+| 3 | Media | Un error repetido en la ventana podía cerrar el programa de golpe | `Program.ShowError` mostraba un aviso por error aunque hubiera otro abierto; el aviso procesa el temporizador (cada 250 ms) y el dibujo, así que un error que se repite ahí abre avisos anidados hasta agotar la pila (sin registro: no se puede atrapar) | Un solo aviso a la vez; el mismo error no se repite durante un minuto (siempre queda en el registro) |
+| 4 | Baja | El aviso junto al reloj y la consola no anotaban las excepciones no controladas | Revisión del código | Manejadores que las anotan |
+| 5 | Baja | Falsa alarma en cada apertura: «Entorno: se quitaron variables…» | 11 veces del 10/12 al 16/12: `__COMPAT_LAYER` (Windows la pone al abrir como administrador desde el acceso directo) | Se sigue quitando; con sólo capas comunes se anota como información, con su valor |
+
+Hallazgos de la 2.0.64 dentro de la misma revisión (cierres del programa): la versión nueva que se bajaba sola cerraba la ventana en uso;
+el instalador cerraba a la fuerza otras ventanas abiertas; tres hilos de la ventana podían terminar el programa con una excepción; Opciones
+y los diálogos no liberaban ayudas y fuentes; el registro no decía cómo ni por qué se cerraba el programa (ahora sí, con lo que registra
+Windows).
+
+## Revisado sin cambios
+
+- **Hilos de la ventana**: todo acceso a controles desde un hilo pasa por `UiInvoke`/`BeginInvoke` (revisado con un script sobre todos
+  los hilos); las listas compartidas con el motor se leen con `lock`.
+- **Dibujo**: todos los lápices, pinceles, fuentes y trazados del dibujo se liberan (`using`); las fuentes de la ventana principal se crean
+  una sola vez.
+- **Esperas**: ninguna espera sin plazo salvo `Join` de hilos que tienen su propio plazo; cada pedido HTTP tiene su plazo
+  (`CancellationTokenSource`) y su tope de tamaño; los procesos se esperan con plazo y su salida se vacía con espera acotada.
+- **Datos de internet**: JSON con límite de anidamiento (256), YAML con límite de niveles, expresiones regulares con plazo global
+  (`REGEX_DEFAULT_MATCH_TIMEOUT`), páginas con tope de tamaño.
+- **Limpieza del registro**: sólo claves `…\Uninstall\<una clave>` validadas (`SplitKey`), respaldo `.reg` antes de borrar, y se vuelve a
+  comprobar que la versión que queda siga instalada; controladores sólo `oem*.inf` publicados y sin forzar.
+- **Guiones como administrador**: carpetas de HKLM (no variables de entorno), borrados con `-LiteralPath`.
+- **Analizadores, falsos positivos revisados**: `ProcessRunner` (libera el proceso salvo cuando un hijo retiene la salida, a propósito);
+  `Http.WatchedStream` (la respuesta la libera el `using` de quien llama); `WingetDirect` (`using`); la condición de Windows Update que
+  «siempre es verdadera» cambia en el bucle; el semáforo de `UpdateManager` **no** se debe liberar (lo siguen usando los proveedores
+  abandonados por tiempo); SHA-1 sólo donde el fabricante no publica otra cosa (Catálogo de Microsoft Update, install4j), además de la
+  firma digital.
+
+## Pendiente o fuera del programa
+
+- **El cierre en la otra computadora**: desde la 2.0.64 queda anotado por qué se cierra; hace falta el diagnóstico de esa computadora
+  (Más › Generar diagnóstico) después de que vuelva a pasar.
+- **Límite de la API de GitHub** (60 consultas por hora por dirección de internet, sin cuenta): con varios equipos detrás de la misma
+  conexión, a veces no se puede leer el SHA-256 publicado de 7-Zip o la versión de Cura y Mullvad (16, 5 y 6 veces en el mes). Las
+  versiones se guardan 30 minutos y, si GitHub limita, se usa lo guardado hasta 3 días; los SHA-256 no se guardan, a propósito.
+- **Firma propia**: `res\claves-de-firma.txt` sigue vacío; hasta ejecutar `Firmar.cmd` una vez, una cuenta de GitHub comprometida
+  llegaría sola a todos los equipos.
+
 # Auditoría de Actualizador (2.0.60, 10/12/2026)
 
 Alcance: el código completo de la 2.0.59 (5 proyectos, unas 43 000 líneas sin las pruebas), los guiones de instalación y publicación y el

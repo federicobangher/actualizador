@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Windows.Forms;
 using Actualizador.Core;
 using Actualizador.Core.Security;
@@ -19,7 +20,11 @@ namespace Actualizador.App
             if (args != null && args.Length == 2 && args[0] == "--comprobar-arranque") return CheckStartup(args[1]);
             AppInfo.HardenProcess();
             Log.Init(AppInfo.LogDirectory, "gui");
-            if (ProcessRunner.RemovedAtStartup != null) Log.Warn(ProcessRunner.RemovedAtStartup);
+            if (ProcessRunner.RemovedAtStartup != null)
+            {
+                if (ProcessRunner.RemovedAtStartupIsRoutine) Log.Info(ProcessRunner.RemovedAtStartup);
+                else Log.Warn(ProcessRunner.RemovedAtStartup);
+            }
             TextEncodings.EnsureRegistered();   // páginas de códigos de Windows (850, 1252…) en .NET 8
             AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e)
             {
@@ -149,9 +154,25 @@ namespace Actualizador.App
         public static void ShowError(Exception ex)
         {
             Log.Error("Error en la interfaz", ex);
-            MessageBox.Show("Ocurrió un error inesperado:\n\n" + ex.Message + (Log.FilePath != null ? "\n\nDetalle en: " + Log.FilePath : ""),
-                AppInfo.Name, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            // 2.0.65 (auditoría): un solo aviso a la vez, y el mismo error repetido no se vuelve a mostrar durante un minuto. Un error que se
+            // repite en algo que se ejecuta seguido (el temporizador de la ventana cada 250 ms, el dibujo de la lista) abría un aviso dentro
+            // de otro (cada MessageBox sigue procesando el temporizador) hasta agotar la pila: el programa se cerraba de golpe, sin registro.
+            if (Interlocked.Exchange(ref showingError, 1) == 1) return;
+            try
+            {
+                string key = ex.GetType().FullName + ": " + ex.Message;
+                if (key == lastErrorShown && DateTime.UtcNow - lastErrorShownAt < TimeSpan.FromMinutes(1)) return;
+                lastErrorShown = key;
+                lastErrorShownAt = DateTime.UtcNow;
+                MessageBox.Show("Ocurrió un error inesperado:\n\n" + ex.Message + (Log.FilePath != null ? "\n\nDetalle en: " + Log.FilePath : ""),
+                    AppInfo.Name, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally { Interlocked.Exchange(ref showingError, 0); }
         }
+
+        static int showingError;
+        static string lastErrorShown;
+        static DateTime lastErrorShownAt;
 
         /// <summary>Vuelve a abrir el programa con elevación (UAC). false si el usuario la rechazó.</summary>
         public static bool RestartElevated(string arguments)

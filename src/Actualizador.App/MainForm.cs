@@ -280,10 +280,6 @@ namespace Actualizador.App
         static string Plural(int n, string singular, string plural) { return Fmt.Plural(n, singular, plural); }
 
         /// <summary>
-        /// ¿Hay una versión nueva de Actualizador? Sólo si se configuró dónde se publican (Opciones), como
-        /// mucho una vez cada 20 horas, en segundo plano. Sólo avisa: nunca descarga ni instala.
-        /// </summary>
-        /// <summary>
         /// 2.0.64: si la vez anterior Actualizador se cerró sin que lo cerraran, se anota qué estaba haciendo y lo que Windows registró
         /// desde entonces (errores de Actualizador.exe y de .NET, cuelgues, apagados), y se avisa en la barra de estado.
         /// </summary>
@@ -321,6 +317,10 @@ namespace Actualizador.App
             t.Start();
         }
 
+        /// <summary>
+        /// ¿Hay una versión nueva de Actualizador? Como mucho una vez cada 20 horas, en segundo plano. Si se puede, la baja y la instala
+        /// sola (ver <see cref="InstallNewVersion"/>).
+        /// </summary>
         void CheckNewVersionInBackground()
         {
             // 2.0.32: sin fuente configurada, la de siempre (GitHub, la que publica Publicar.cmd).

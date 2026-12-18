@@ -197,6 +197,9 @@ namespace Actualizador.Updates
                     if (d != null) d.Put("s:" + query, EncodeEntries(rows));
                     return rows;
                 }
+                // 2.0.65: el catálogo dice que se pasó el límite de consultas («Too many search requests. Please wait a few minutes»):
+                // ya se sabe que las siguientes también van a fallar (registro del usuario del 16/12/2026, después de 27 consultas en 9 s).
+                if (h != null && CatalogRules.IsThrottled(problem)) h.Throttled();
                 if (h != null && h.Failure(problem))
                     Log.Info("Catálogo de Microsoft Update: " + h.Failed + " respuestas inválidas y " + h.Ok + " válidas; se deja de consultar en esta búsqueda " +
                              "(se usa lo que respondió en los últimos " + (int)DiskCacheKeep.TotalDays + " días)");
@@ -415,7 +418,7 @@ namespace Actualizador.Updates
                       (generic > 0 ? " (" + generic + " encontrada" + (generic == 1 ? "" : "s") + " sólo por el modelo del chip)" : "") + ". Se muestran sin marcar.");
             if (pending > 0) notes.Add(Fmt.Plural(pending, "controlador ya instalado espera", "controladores ya instalados esperan") + " el reinicio del equipo para usarse: " + DriverFollowUp.RebootHint + ".");
             if (hs.Tripped || stale > 0)
-                notes.Add(StaleNote(hs.Tripped, stale, oldest, timer.Elapsed >= Budget));
+                notes.Add(StaleNote(hs.Tripped, stale, oldest, timer.Elapsed >= Budget, hs.WasThrottled));
             if (errors > 0) notes.Add("No se pudo consultar el catálogo para " + Fmt.Plural(errors, "controlador", "controladores") + ": " + Fmt.Truncate(string.Join("; ", errorTexts.ToArray()), 200) + ".");
             if (skipped > 0) notes.Add(Fmt.Plural(skipped, "controlador quedó", "controladores quedaron") + " sin comparar con el catálogo (se comparan como mucho " + MaxDevices + " por búsqueda).");
         }
@@ -423,7 +426,14 @@ namespace Actualizador.Updates
         /// <summary>2.0.62: la nota cuando el catálogo falló o se agotó el tiempo y se comparó con lo que respondió antes.</summary>
         public static string StaleNote(bool tripped, int stale, DateTime? oldestUtc, bool outOfTime)
         {
-            string why = tripped ? "El " + SourceName + " respondía con errores y se dejó de consultar para no demorar la búsqueda"
+            return StaleNote(tripped, stale, oldestUtc, outOfTime, false);
+        }
+
+        /// <summary>Como la anterior; 2.0.65: <paramref name="throttled"/>, el catálogo pidió esperar (límite de consultas).</summary>
+        public static string StaleNote(bool tripped, int stale, DateTime? oldestUtc, bool outOfTime, bool throttled)
+        {
+            string why = tripped && throttled ? "El " + SourceName + " pidió esperar unos minutos (límite de consultas) y se dejó de consultar en esta búsqueda"
+                       : tripped ? "El " + SourceName + " respondía con errores y se dejó de consultar para no demorar la búsqueda"
                        : outOfTime ? "La comparación con el " + SourceName + " llegó a su tope de " + (int)Budget.TotalMinutes + " minutos"
                        : "El " + SourceName + " no respondió bien a algunas consultas";
             if (stale <= 0) return why + ". Se vuelve a consultar en la próxima búsqueda.";
@@ -1255,7 +1265,7 @@ namespace Actualizador.Updates
         readonly object gate = new object();
         readonly bool failedRecently;
         int consecutive, ok, failed;
-        bool tripped;
+        bool tripped, throttled;
         string lastProblem;
 
         public CatalogHealth(bool failedRecently) { this.failedRecently = failedRecently; }
@@ -1270,6 +1280,14 @@ namespace Actualizador.Updates
         {
             lock (gate) { ok++; consecutive = 0; }
         }
+
+        /// <summary>2.0.65: el catálogo pidió esperar unos minutos: la próxima falla deja de consultar, sin esperar a juntar varias.</summary>
+        public void Throttled()
+        {
+            lock (gate) { consecutive = Math.Max(consecutive, TripAfterConsecutive - 1); throttled = true; }
+        }
+
+        public bool WasThrottled { get { lock (gate) return throttled; } }
 
         /// <summary>Anota una falla. true sólo la vez que con esta falla se deja de consultar.</summary>
         public bool Failure(string problem)

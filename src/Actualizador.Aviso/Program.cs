@@ -24,10 +24,14 @@ namespace Actualizador.Aviso
         {
             AppInfo.HardenProcess();
             Log.Init(AppInfo.LogDirectory, "aviso");
-            if (ProcessRunner.RemovedAtStartup != null) Log.Warn(ProcessRunner.RemovedAtStartup);
+            if (ProcessRunner.RemovedAtStartup != null) { if (ProcessRunner.RemovedAtStartupIsRoutine) Log.Info(ProcessRunner.RemovedAtStartup); else Log.Warn(ProcessRunner.RemovedAtStartup); }
             TextEncodings.EnsureRegistered();   // páginas de códigos de Windows (850, 1252…) en .NET 8
+            // 2.0.65 (auditoría): un error en el aviso (el menú, el globo) queda en el registro en vez del cuadro de error de .NET.
+            AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e) { Log.Error("Aviso: excepción no controlada", e.ExceptionObject as Exception); };
             try
             {
+                Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+                Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { Log.Error("Aviso (interfaz)", e.Exception); };
 #if NET5_0_OR_GREATER
                 // Nítida en cada monitor aunque tengan escalas distintas (PerMonitorV2, .NET 8).
                 Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);

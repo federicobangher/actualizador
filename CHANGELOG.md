@@ -1,5 +1,28 @@
 # Cambios
 
+## 2.0.65
+
+Auditoría completa pedida por el usuario (17/12/2026). Se revisó el código entero (interfaz, motor, base, consola, aviso y guiones), con
+los analizadores de .NET con todas las reglas y con un mes de registros reales del usuario (11/11 al 16/12/2026). Detalle en
+docs/AUDITORIA.md.
+
+- **El catálogo de winget se actualiza de verdad antes de buscar.** «winget source update» se llamaba con `--accept-source-agreements`,
+  que ese comando no acepta: terminó 138 veces con 0x8A150002 («argumentos no válidos») y nunca actualizó nada. Era el arreglo de la
+  2.0.52 al pedido de no tener que buscar dos veces, y la reparación de orígenes dañados tenía el mismo problema. Ahora «source» se
+  llama con `--disable-interactivity` y, si un winget tampoco lo acepta, sin opciones (se recuerda lo que anduvo).
+- **Catálogo de Microsoft Update: límite de consultas.** El registro de la 2.0.62 mostró la causa de las páginas inválidas: «Too many
+  search requests. Please wait a few minutes» después de unas 25 consultas seguidas. Ahora, con esa respuesta, se deja de consultar
+  enseguida y la nota lo explica; lo consultado vale 24 horas, así que las búsquedas siguientes completan lo que faltó.
+- **Un error repetido en la ventana ya no puede cerrar el programa.** Cada error mostraba su aviso aunque ya hubiera uno abierto; un error
+  que se repite en algo que corre seguido (el temporizador de la ventana, el dibujo de la lista) abría avisos uno dentro de otro hasta
+  agotar la pila y el programa se cerraba de golpe, sin registro. Ahora hay un solo aviso a la vez y el mismo error no se vuelve a mostrar
+  durante un minuto (queda en el registro).
+- El aviso junto al reloj y la consola anotan en el registro las excepciones no controladas.
+- El aviso «Entorno: se quitaron variables…» salía en cada apertura por `__COMPAT_LAYER=RunAsAdmin`, que pone Windows al abrir como
+  administrador desde el acceso directo: se sigue quitando, pero se anota como información (con su valor) y no tapa los avisos de verdad.
+
+Pruebas nuevas (Pruebas2065.cs).
+
 ## 2.0.64
 
 Pedido del usuario (17/12/2026): «fijate por qué después de un rato de uso el programa se cierra solo» (en otra computadora, no en la

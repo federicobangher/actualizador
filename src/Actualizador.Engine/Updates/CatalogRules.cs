@@ -199,6 +199,15 @@ namespace Actualizador.Updates
         /// había 52 «respuesta incompleta» y ninguna decía qué había pasado. Ahora: el número de error del catálogo (8DD…), si es su página
         /// de error, el texto visible (sin el encabezado común) y el tamaño.
         /// </summary>
+        /// <summary>
+        /// 2.0.65: ¿la respuesta del catálogo (o su descripción) dice que se pasó el límite de consultas? Lo que respondió el 16/12/2026:
+        /// «Too many search requests. Please wait a few minutes and try again.»
+        /// </summary>
+        public static bool IsThrottled(string text)
+        {
+            return !string.IsNullOrEmpty(text) && text.IndexOf("Too many search requests", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         public static string DescribeBadPage(string html)
         {
             html = html ?? "";
@@ -207,6 +216,7 @@ namespace Actualizador.Updates
             var code = ErrorNumberRx.Match(html);
             if (code.Success) parts.Add("error " + code.Value.ToUpperInvariant());
             if (html.IndexOf("errorPageDisplayedError", StringComparison.OrdinalIgnoreCase) >= 0) parts.Add("página de error del catálogo");
+            if (IsThrottled(html)) parts.Add("límite de consultas del catálogo");
             string text = HiddenRx.Replace(html.Length > 400000 ? html.Substring(0, 400000) : html, " ");
             text = WebUtility.HtmlDecode(SpaceRx.Replace(TagRx.Replace(text, " "), " ")).Trim();
             // El encabezado de todas las páginas: «Microsoft Update Catalog … FAQ | help Search view basket ( 0 )».

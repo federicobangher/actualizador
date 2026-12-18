@@ -374,11 +374,19 @@ namespace Actualizador.Core
         {
             if (!SafePaths.Elevated) return;
             var remove = new List<string>();
+            var labels = new List<string>();
+            bool routine = true;
             foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables())
             {
                 string key = e.Key as string;
-                if (IsHijackVariable(key) && !string.Equals(key, "PSModulePath", StringComparison.OrdinalIgnoreCase)) remove.Add(key);
+                if (IsHijackVariable(key) && !string.Equals(key, "PSModulePath", StringComparison.OrdinalIgnoreCase))
+                {
+                    remove.Add(key);
+                    labels.Add(string.Equals(key, "__COMPAT_LAYER", StringComparison.OrdinalIgnoreCase) ? key + "=" + Fmt.Truncate(e.Value as string ?? "", 80) : key);
+                    if (!IsRoutineCompatLayer(key, e.Value as string)) routine = false;
+                }
             }
+            RemovedAtStartupIsRoutine = remove.Count > 0 && routine;
             foreach (string key in remove) Environment.SetEnvironmentVariable(key, null);
             Environment.SetEnvironmentVariable("PSModulePath", SafePsModulePath);
             Environment.SetEnvironmentVariable("SystemRoot", SafePaths.Windows);
@@ -386,11 +394,34 @@ namespace Actualizador.Core
             Environment.SetEnvironmentVariable("SystemDrive", SafePaths.SystemDrive);
             Environment.SetEnvironmentVariable("ComSpec", Path.Combine(SafePaths.System32, "cmd.exe"));
             foreach (var kv in SafePaths.SystemFolderVariables()) Environment.SetEnvironmentVariable(kv.Key, kv.Value);
-            if (remove.Count > 0) RemovedAtStartup = "Entorno: se quitaron variables que permiten cargar código ajeno en los procesos que se abren como administrador: " + string.Join(", ", remove.ToArray());
+            if (remove.Count > 0) RemovedAtStartup = "Entorno: se quitaron variables que permiten cargar código ajeno en los procesos que se abren como administrador: " + string.Join(", ", labels.ToArray());
         }
 
         /// <summary>2.0.60: qué se quitó del entorno al arrancar (se anota en el registro cuando ya está abierto), o null.</summary>
         public static string RemovedAtStartup;
+
+        /// <summary>
+        /// 2.0.65 (auditoría): lo quitado es sólo la compatibilidad que pone Windows al abrir «como administrador» desde un acceso directo
+        /// (__COMPAT_LAYER=RunAsAdmin y parecidas): se quita igual, pero se anota como información, no como aviso (el registro del usuario
+        /// tenía ese aviso en cada apertura desde la 2.0.60 y tapaba los avisos de verdad).
+        /// </summary>
+        public static bool RemovedAtStartupIsRoutine;
+
+        static readonly string[] RoutineLayers = { "RUNASADMIN", "RUNASINVOKER", "RUNASHIGHEST", "ELEVATECREATEPROCESS", "HIGHDPIAWARE", "DPIUNAWARE",
+                                                   "GDIDPISCALING", "DISABLETHEMES", "DISABLEDWM", "640X480", "256COLOR" };
+
+        /// <summary>¿Es __COMPAT_LAYER con sólo capas de compatibilidad comunes (las que pone la pestaña «Compatibilidad»)?</summary>
+        public static bool IsRoutineCompatLayer(string name, string value)
+        {
+            if (!string.Equals(name, "__COMPAT_LAYER", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(value)) return false;
+            foreach (string raw in value.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string t = raw.TrimStart('~', '!').ToUpperInvariant();
+                if (t.Length == 0) continue;
+                if (Array.IndexOf(RoutineLayers, t) < 0) return false;
+            }
+            return true;
+        }
 
         public static bool IsHijackVariable(string name)
         {
