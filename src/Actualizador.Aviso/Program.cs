@@ -17,7 +17,7 @@ using Actualizador.Updates;
 
 namespace Actualizador.Aviso
 {
-    static class Program
+    static partial class Program
     {
         [STAThread]
         static int Main(string[] args)
@@ -40,6 +40,7 @@ namespace Actualizador.Aviso
                 Application.SetCompatibleTextRenderingDefault(false);
                 var list = new List<string>(args);
                 if (list.Contains(ScheduledReview.Argument)) return RunScheduled();
+                if (list.Contains(AutoUpdate.Argument)) return RunAutomatic();
                 if (list.Contains("--probar-aviso")) { ShowNotice(Sample(), null, TimeSpan.FromMinutes(2)); return 0; }
                 MessageBox.Show(AppInfo.Name + " " + AppInfo.Version + "\n\nEste programa lo usa la revisión programada de actualizaciones: busca actualizaciones sin instalar nada y, si hay, avisa junto al reloj.\n\n" +
                     "Se activa y se configura en Actualizador › Opciones › Actualizaciones.", AppInfo.Name, MessageBoxButtons.OK, MessageBoxIcon.Information);

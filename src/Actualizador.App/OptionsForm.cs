@@ -49,6 +49,13 @@ namespace Actualizador.App
         readonly Label scheduleState = new Label();
         bool scheduleWas;
         ReviewSchedule scheduleBefore;
+        // 2.0.66: actualización automática al iniciar Windows
+        readonly CheckBox autoStart = new CheckBox();
+        readonly CheckBox autoWindows = new CheckBox(), autoBrowsers = new CheckBox(), autoSevenZip = new CheckBox();
+        readonly CheckBox autoRemind = new CheckBox();
+        readonly NumericUpDown autoMinutes = new NumericUpDown();
+        readonly Label autoState = new Label();
+        bool autoWas;
         // Ignorados
         readonly ListBox ignored = new ListBox();
         IgnoreList ignoreList;
@@ -173,6 +180,8 @@ namespace Actualizador.App
             outer.Controls.Add(forget);
             if (policy.LockSettings || !policy.IsSourceAllowed("github")) { betas.Checked = false; betas.Enabled = false; }
             if (policy.LockSettings) { vendors.Enabled = false; installWinget.Enabled = false; catalogUrl.ReadOnly = true; firmware.Checked = false; firmware.Enabled = false; }
+            // 2.0.66: con la configuración fijada por la empresa, la actualización automática la decide el administrador (no se cambia acá).
+            if (policy.LockSettings) autoStart.Enabled = false;
             if (!policy.AllowInstallWinget) { installWinget.Checked = false; installWinget.Enabled = false; }
 
             // --- Tus programas (2.0.8)
@@ -224,6 +233,37 @@ namespace Actualizador.App
             minute.Value = Math.Max(0, Math.Min(59, prev.Minute));
             frequency.SelectedIndexChanged += delegate { weekday.Enabled = schedule.Checked && frequency.SelectedIndex == 1; };
             schedule.CheckedChanged += delegate { frequency.Enabled = hour.Enabled = minute.Enabled = schedule.Checked; weekday.Enabled = schedule.Checked && frequency.SelectedIndex == 1; };
+
+            // --- 2.0.66: actualización automática al iniciar Windows (pedido del usuario, 25/12/2026)
+            var auto = Stack();
+            autoStart.Text = "Al iniciar Windows, buscar e instalar solas estas actualizaciones:";
+            autoStart.AutoSize = true;
+            var autoRow = Flow();
+            autoRow.Margin = new Padding(20, 0, 0, 0);
+            autoWindows.Text = "Windows (Windows Update)"; autoBrowsers.Text = "Navegadores web"; autoSevenZip.Text = "7-Zip";
+            foreach (var c in new[] { autoWindows, autoBrowsers, autoSevenZip }) { c.AutoSize = true; c.Margin = new Padding(3, 3, 12, 3); autoRow.Controls.Add(c); }
+            var remindRow = Flow();
+            remindRow.Margin = new Padding(20, 0, 0, 0);
+            autoRemind.Text = "Recordar cada"; autoRemind.AutoSize = true;
+            autoMinutes.Minimum = AutoUpdate.MinReminderMinutes; autoMinutes.Maximum = AutoUpdate.MaxReminderMinutes; autoMinutes.Increment = 10; autoMinutes.Width = 60;
+            var lblMin = new Label(); lblMin.Text = "minutos si quedan otros programas por actualizar"; lblMin.AutoSize = true; lblMin.Margin = new Padding(6, 6, 0, 0);
+            remindRow.Controls.Add(autoRemind); remindRow.Controls.Add(autoMinutes); remindRow.Controls.Add(lblMin);
+            autoState.AutoSize = true; autoState.ForeColor = SystemColors.GrayText; autoState.Margin = new Padding(3, 6, 3, 0);
+            autoState.MaximumSize = new Size(560, 0);
+            auto.Controls.Add(autoStart); auto.Controls.Add(autoRow); auto.Controls.Add(remindRow); auto.Controls.Add(autoState);
+            outer.Controls.Add(Group("Actualización automática", auto));
+            autoWindows.Checked = settings.AutoWindows; autoBrowsers.Checked = settings.AutoBrowsers; autoSevenZip.Checked = settings.AutoSevenZip;
+            autoRemind.Checked = settings.ReminderMinutes > 0;
+            autoMinutes.Value = Math.Max(autoMinutes.Minimum, Math.Min(autoMinutes.Maximum, settings.ReminderMinutes > 0 ? settings.ReminderMinutes : AutoUpdate.DefaultReminderMinutes));
+            EventHandler autoEnable = delegate
+            {
+                bool on = autoStart.Checked && autoStart.Enabled;
+                autoWindows.Enabled = autoBrowsers.Enabled = autoSevenZip.Enabled = autoRemind.Enabled = on;
+                autoMinutes.Enabled = on && autoRemind.Checked;
+            };
+            autoStart.CheckedChanged += autoEnable;
+            autoRemind.CheckedChanged += autoEnable;
+            Load += delegate { RefreshAutoState(); autoEnable(null, EventArgs.Empty); };
 
             // --- Ignorados
             var ign = Stack();
@@ -357,6 +397,24 @@ namespace Actualizador.App
             return s;
         }
 
+        /// <summary>2.0.66: si se puede activar y si está activada (la tarea del Programador de tareas).</summary>
+        void RefreshAutoState()
+        {
+            string why = AutoUpdate.Unavailable(OsInfo.Detect(), AppInfo.IsPortable, OsInfo.IsAdministrator());
+            if (why != null)
+            {
+                autoStart.Checked = false;
+                autoStart.Enabled = false;
+                autoState.Text = why;
+                return;
+            }
+            autoWas = AutoUpdate.IsRegistered();
+            autoStart.Checked = autoWas;
+            autoState.Text = "Unos minutos después de iniciar la sesión, como administrador y con prioridad baja. Instala sólo lo elegido; nunca reinicia el " +
+                             "equipo ni cierra programas abiertos. Lo demás queda en Actualizador y se recuerda junto al reloj. " +
+                             (autoWas ? "Ahora: activada." : "Ahora: desactivada.");
+        }
+
         void RefreshScheduleState()
         {
             string why = ScheduledReview.Unavailable(OsInfo.Detect());
@@ -478,6 +536,10 @@ namespace Actualizador.App
             }
             settings.QueryVendors = vendors.Checked;
             settings.OfferBetas = betas.Checked && betas.Enabled;
+            settings.AutoWindows = autoWindows.Checked;
+            settings.AutoBrowsers = autoBrowsers.Checked;
+            settings.AutoSevenZip = autoSevenZip.Checked;
+            settings.ReminderMinutes = autoRemind.Checked ? (int)autoMinutes.Value : 0;
             settings.IncludeFirmware = firmware.Checked && firmware.Enabled;
             settings.InstallWinget = installWinget.Checked;
             settings.Theme = theme.SelectedIndex == 1 ? "claro" : theme.SelectedIndex == 2 ? "oscuro" : "sistema";
@@ -488,6 +550,24 @@ namespace Actualizador.App
 
             if (ignoreChanged && !ignoreList.Save())
                 MessageBox.Show(this, "No se pudo guardar la lista de ignorados (el detalle está en el registro).", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+
+            // 2.0.66: actualización automática al iniciar Windows (sin ninguna categoría elegida, queda desactivada).
+            if (autoStart.Enabled)
+            {
+                bool want = autoStart.Checked && (autoWindows.Checked || autoBrowsers.Checked || autoSevenZip.Checked);
+                if (want != autoWas)
+                {
+                    string err = want ? AutoUpdate.Register() : AutoUpdate.Unregister();
+                    if (err != null)
+                    {
+                        MessageBox.Show(this, (want ? "No se pudo activar la actualización automática: " : "No se pudo desactivar la actualización automática: ") + err, Text,
+                                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        RefreshAutoState();
+                        return;
+                    }
+                    autoWas = want;
+                }
+            }
 
             // Revisión programada: sólo se toca el Programador de tareas si cambió algo.
             if (schedule.Enabled)

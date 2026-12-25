@@ -522,6 +522,11 @@ namespace Actualizador.Tests
             Run("Catálogo de Microsoft Update: «Too many search requests» deja de consultar enseguida", TestCatalogoPideEsperar2065);
             Run("Ventana, aviso y consola: errores sin avisos anidados; compatibilidad normal sin aviso", TestAuditoriaVentanaYEntorno2065);
             Run("versión 2.0.65", TestVersion2065);
+            // --- 2.0.66: actualización automática al iniciar Windows (Pruebas2066.cs)
+            Run("Actualización automática: qué se instala solo y qué queda", TestQueSeActualizaSolo2066);
+            Run("Actualización automática: recordatorios y avisos", TestRecordatorios2066);
+            Run("Actualización automática: la tarea al iniciar la sesión", TestTareaAlIniciarWindows2066);
+            Run("versión 2.0.66", TestVersion2066);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

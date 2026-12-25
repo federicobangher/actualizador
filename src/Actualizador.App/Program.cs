@@ -8,6 +8,7 @@ using System.Threading;
 using System.Windows.Forms;
 using Actualizador.Core;
 using Actualizador.Core.Security;
+using Actualizador.Updates;
 
 namespace Actualizador.App
 {
@@ -216,6 +217,9 @@ namespace Actualizador.App
         public bool OfferBetas;
         /// <summary>2.0.63: buscar también BIOS y firmware. Desmarcado de fábrica (pedido del usuario).</summary>
         public bool IncludeFirmware;
+        /// <summary>2.0.66: qué se actualiza solo al iniciar Windows (la tarea la activa Opciones) y cada cuánto se recuerda lo demás.</summary>
+        public bool AutoWindows = true, AutoBrowsers = true, AutoSevenZip = true;
+        public int ReminderMinutes = AutoUpdate.DefaultReminderMinutes;
         /// <summary>2.0.52: «todo de una vez» (al terminar de instalar, buscar de nuevo e instalar lo que apareció recién). Marcado de fábrica.</summary>
         public bool AllAtOnce = true;
         /// <summary>2.0.53: al terminar de instalar, limpiar del registro las versiones viejas de lo que se actualizó. Marcado de fábrica.</summary>
@@ -263,6 +267,8 @@ namespace Actualizador.App
                 }
                 s.OfferBetas = Json.Str(o, "ofrecerBetas") == "true";
                 s.IncludeFirmware = Json.Str(o, "incluirFirmware") == "true";
+                var auto = AutoUpdateSettings.From(delegate(string k) { return Json.Str(o, k); });
+                s.AutoWindows = auto.Windows; s.AutoBrowsers = auto.Browsers; s.AutoSevenZip = auto.SevenZip; s.ReminderMinutes = auto.ReminderMinutes;
                 s.AllAtOnce = Json.Str(o, "todoDeUnaVez") != "false";
                 s.CleanRegistry = Json.Str(o, "limpiarRegistro") != "false";
             }
@@ -286,6 +292,10 @@ namespace Actualizador.App
                 d["catalogoFuentes"] = SourcesCatalogUrl ?? "";
                 d["ofrecerBetas"] = OfferBetas;
                 d["incluirFirmware"] = IncludeFirmware;
+                d["autoWindows"] = AutoWindows;
+                d["autoNavegadores"] = AutoBrowsers;
+                d["auto7zip"] = AutoSevenZip;
+                d["recordatorioMinutos"] = AutoUpdate.ClampReminder(ReminderMinutes);
                 d["todoDeUnaVez"] = AllAtOnce;
                 d["limpiarRegistro"] = CleanRegistry;
                 if (!SafePaths.EnsureDataDirectory(AppInfo.DataDirectory))

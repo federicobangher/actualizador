@@ -1,0 +1,407 @@
+// 2.0.66: actualización automática al iniciar Windows. Pedido del usuario (25/12/2026): «que el programa se ejecute cuando inicia
+// Windows, haga el escaneo solo y actualice automáticamente las actualizaciones de Windows, los navegadores web y 7-Zip, solo eso; en
+// Opciones, para poder elegir si uno quiere o no; y que salga una notificación cada 30 minutos recordando que hay otros programas por
+// actualizar». Una tarea del Programador de tareas abre Actualizador.Aviso.exe --automatica al iniciar la sesión, como administrador
+// (sin preguntar: la registró la ventana, que ya es de administrador). Instala sólo lo elegido; lo demás queda para la ventana y se
+// recuerda junto al reloj. Nunca reinicia el equipo ni cierra programas abiertos.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Security;
+using System.Security.Principal;
+using System.Text;
+using System.Text.RegularExpressions;
+using Actualizador.Core;
+using Actualizador.Inventory;
+
+namespace Actualizador.Updates
+{
+    /// <summary>Qué se actualiza solo al iniciar Windows (opciones de la ventana, en opciones.json).</summary>
+    public sealed class AutoUpdateSettings
+    {
+        public bool Windows = true, Browsers = true, SevenZip = true;
+        /// <summary>Cada cuántos minutos se recuerda lo que queda por actualizar (0: nunca).</summary>
+        public int ReminderMinutes = AutoUpdate.DefaultReminderMinutes;
+
+        public bool AnyCategory { get { return Windows || Browsers || SevenZip; } }
+
+        /// <summary>Lo guardado (claves de opciones.json); lo que falta o no se entiende queda como de fábrica.</summary>
+        public static AutoUpdateSettings From(Func<string, string> read)
+        {
+            var s = new AutoUpdateSettings();
+            if (read == null) return s;
+            s.Windows = read("autoWindows") != "false";
+            s.Browsers = read("autoNavegadores") != "false";
+            s.SevenZip = read("auto7zip") != "false";
+            int m;
+            string raw = read("recordatorioMinutos");
+            if (raw != null && int.TryParse(raw.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out m)) s.ReminderMinutes = AutoUpdate.ClampReminder(m);
+            return s;
+        }
+
+        /// <summary>Qué se actualiza, en palabras («Windows, los navegadores y 7-Zip»).</summary>
+        public string Describe()
+        {
+            var parts = new List<string>();
+            if (Windows) parts.Add("Windows");
+            if (Browsers) parts.Add("los navegadores");
+            if (SevenZip) parts.Add("7-Zip");
+            if (parts.Count == 0) return "nada";
+            if (parts.Count == 1) return parts[0];
+            return string.Join(", ", parts.GetRange(0, parts.Count - 1).ToArray()) + " y " + parts[parts.Count - 1];
+        }
+    }
+
+    /// <summary>Un elemento que quedó por actualizar (para recordarlo cada tanto).</summary>
+    public sealed class PendingItem
+    {
+        public string Name = "";
+        public UpdateKind Kind;
+        public string Installed = "";
+        public string Available = "";
+
+        public static PendingItem Of(UpdateCandidate c)
+        {
+            var p = new PendingItem();
+            p.Name = c.Name ?? "";
+            p.Kind = c.Kind;
+            p.Installed = c.InstalledVersion ?? "";
+            p.Available = c.AvailableVersion ?? "";
+            return p;
+        }
+    }
+
+    public static class AutoUpdate
+    {
+        public const string Argument = "--automatica";
+        public const int DefaultReminderMinutes = 30;
+        public const int MinReminderMinutes = 10, MaxReminderMinutes = 480;
+        /// <summary>Espera después de iniciar la sesión: que Windows termine de arrancar antes de buscar.</summary>
+        public const int LogonDelaySeconds = 120;
+        const int TASK_CREATE_OR_UPDATE = 6, TASK_LOGON_INTERACTIVE_TOKEN = 3;
+
+        public static int ClampReminder(int minutes)
+        {
+            if (minutes <= 0) return 0;
+            return Math.Max(MinReminderMinutes, Math.Min(MaxReminderMinutes, minutes));
+        }
+
+        public static string TaskName(string userName)
+        {
+            string u = Fmt.SafeFileName(string.IsNullOrEmpty(userName) ? "usuario" : userName).Replace("\\", "_");
+            return "Actualizador - Actualización automática (" + u + ")";
+        }
+
+        public static string CurrentTaskName { get { return TaskName(Environment.UserName); } }
+
+        // ------------------------------------------------------------------ Qué se instala solo
+
+        static readonly string[] BrowserIds =
+        {
+            "Google.Chrome", "Microsoft.Edge", "Mozilla.Firefox", "Brave.Brave", "Opera.Opera", "Vivaldi.Vivaldi", "LibreWolf.LibreWolf",
+            "Waterfox.Waterfox", "Hibbiki.Chromium", "TorProject.TorBrowser", "Ablaze.Floorp", "Zen-Team.Zen-Browser"
+        };
+        static readonly string[] NotBrowserIds = { "Google.ChromeRemoteDesktop", "Microsoft.EdgeWebView2", "Google.Chrome.Remote", "Microsoft.EdgeDriver", "Google.ChromeDriver" };
+        static readonly Regex BrowserName = new Regex(@"^(Google Chrome|Microsoft Edge|Mozilla Firefox|Firefox|Brave|Opera( GX)?( Stable)?|Vivaldi|LibreWolf|Waterfox|Tor Browser|Chromium|Floorp|Zen Browser)\b",
+                                                      RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        static readonly Regex NotBrowserName = new Regex(@"WebView2|Remote Desktop|Update Health|Escritorio remoto", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>¿Es un navegador web? Los que revisa Actualizador directo con cada fabricante, y los demás por su identificador o nombre.</summary>
+        public static bool IsBrowser(UpdateCandidate c)
+        {
+            if (c == null || c.Kind != UpdateKind.Programa) return false;
+            if (c.ProviderName == BrowserProvider.ProviderId) return true;
+            string id = c.Identifier ?? "", name = (c.Name ?? "").Trim();
+            foreach (string n in NotBrowserIds) if (id.StartsWith(n, StringComparison.OrdinalIgnoreCase)) return false;
+            if (NotBrowserName.IsMatch(name)) return false;
+            // «Opera.OperaGX», «Google.Chrome.Canary», «Mozilla.Firefox.ESR», «Microsoft.Edge.Beta»: el identificador empieza igual.
+            foreach (string b in BrowserIds)
+                if (id.StartsWith(b, StringComparison.OrdinalIgnoreCase)) return true;
+            return BrowserName.IsMatch(name);
+        }
+
+        /// <summary>¿Es 7-Zip (el de Igor Pavlov, no otras ediciones como «7-Zip ZS»)?</summary>
+        public static bool IsSevenZip(UpdateCandidate c)
+        {
+            if (c == null || c.Kind != UpdateKind.Programa) return false;
+            string id = c.Identifier ?? "", name = (c.Name ?? "").Trim();
+            if (id.Equals("7zip.7zip", StringComparison.OrdinalIgnoreCase)) return true;
+            if (id.IndexOf("zstd", StringComparison.OrdinalIgnoreCase) >= 0 || name.StartsWith("7-Zip ZS", StringComparison.OrdinalIgnoreCase) ||
+                name.StartsWith("7-Zip-zstd", StringComparison.OrdinalIgnoreCase)) return false;
+            return Regex.IsMatch(name, @"^7-Zip(\s|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        }
+
+        /// <summary>¿Es una actualización de Windows Update (no un controlador, no una versión preliminar opcional)?</summary>
+        public static bool IsWindowsUpdate(UpdateCandidate c)
+        {
+            return c != null && c.Kind == UpdateKind.WindowsUpdate;
+        }
+
+        /// <summary>
+        /// Lo que se instala solo: disponible, recomendado (no lo opcional ni las versiones preliminares), instalable sin abrir una página,
+        /// no ignorado, no marcado «sólo a mano» (ya falló o se repite) y de una de las categorías elegidas.
+        /// </summary>
+        public static List<UpdateCandidate> SelectAutomatic(IEnumerable<UpdateCandidate> items, AutoUpdateSettings s)
+        {
+            var list = new List<UpdateCandidate>();
+            if (items == null || s == null) return list;
+            foreach (var c in items)
+            {
+                if (c == null || c.Status != UpdateStatus.Disponible || !c.Recommended || c.ManualOnly || c.IgnoredBy != null) continue;
+                if (!UpdateManager.CanInstall(c) || c.ProviderName == SiteProvider.ProviderId) continue;
+                if ((s.Windows && IsWindowsUpdate(c)) || (s.Browsers && IsBrowser(c)) || (s.SevenZip && IsSevenZip(c))) list.Add(c);
+            }
+            return list;
+        }
+
+        /// <summary>Lo que queda por actualizar (lo de «Para actualizar» en la ventana), sin lo que se acaba de instalar bien.</summary>
+        public static List<PendingItem> Remaining(IEnumerable<UpdateCandidate> items)
+        {
+            var list = new List<PendingItem>();
+            if (items == null) return list;
+            foreach (var c in items)
+                if (c != null && UpdateGroups.Of(c) == UpdateGroup.ParaActualizar && UpdateGroups.IsPending(c)) list.Add(PendingItem.Of(c));
+            return list;
+        }
+
+        // ------------------------------------------------------------------ Recordatorios
+
+        /// <summary>
+        /// Lo que sigue pendiente: sale lo que se instaló bien después de <paramref name="sinceUtc"/> (historial: la ventana o la consola) y
+        /// los programas que ya tienen la versión ofrecida o se desinstalaron (registro de Windows, leído en el momento: no hace falta buscar).
+        /// </summary>
+        public static List<PendingItem> StillPending(List<PendingItem> items, List<InstalledProgram> programs, List<HistoryEntry> history, DateTime sinceUtc)
+        {
+            var left = new List<PendingItem>();
+            if (items == null) return left;
+            var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (history != null)
+                foreach (var h in history)
+                    if (h != null && h.Succeeded && h.When.ToUniversalTime() >= sinceUtc && !string.IsNullOrEmpty(h.Name)) done.Add(h.Name.Trim());
+            foreach (var it in items)
+            {
+                if (done.Contains(it.Name.Trim())) continue;
+                if (it.Kind == UpdateKind.Programa && programs != null && programs.Count > 0 && Resolved(it, programs)) continue;
+                left.Add(it);
+            }
+            return left;
+        }
+
+        /// <summary>
+        /// ¿El programa ya tiene la versión ofrecida (o ya no está)? Por su nombre en «Aplicaciones instaladas». Si el nombre lleva la
+        /// versión («7-Zip 25.01 (x64)»), al actualizarse cambia: se busca también con la versión nueva en su lugar.
+        /// </summary>
+        static bool Resolved(PendingItem it, List<InstalledProgram> programs)
+        {
+            string name = BaseName(it.Name);
+            bool versionInName = it.Installed.Length > 0 && name.IndexOf(it.Installed, StringComparison.OrdinalIgnoreCase) >= 0;
+            var found = FindByName(programs, name);
+            if (found.Count > 0)
+                return it.Available.Length > 0 && found.TrueForAll(delegate(InstalledProgram p) { return VersionUtil.Compare(p.Version ?? "", it.Available) >= 0; });
+            if (!versionInName) return true;        // ya no está instalado: no hay nada que recordar
+            if (it.Available.Length == 0) return false;
+            string renamed = Regex.Replace(name, Regex.Escape(it.Installed), it.Available.Replace("$", "$$"), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            return FindByName(programs, renamed).Count > 0;
+        }
+
+        static List<InstalledProgram> FindByName(List<InstalledProgram> programs, string name)
+        {
+            return programs.FindAll(delegate(InstalledProgram p) { return p != null && string.Equals(BaseName(p.Name), name, StringComparison.OrdinalIgnoreCase); });
+        }
+
+        /// <summary>El nombre sin « (usuario)» (lo agrega Actualizador a los navegadores de la cuenta).</summary>
+        static string BaseName(string name)
+        {
+            string n = (name ?? "").Trim();
+            if (n.EndsWith(" (usuario)", StringComparison.OrdinalIgnoreCase)) n = n.Substring(0, n.Length - 10).Trim();
+            return n;
+        }
+
+        /// <summary>«Quedan 5 por actualizar: AIMP, VLC media player, Zoom y 2 más.»</summary>
+        public static string ReminderText(List<PendingItem> items)
+        {
+            if (items == null || items.Count == 0) return "Todo al día.";
+            var names = new List<string>();
+            for (int i = 0; i < items.Count && i < 3; i++) names.Add(items[i].Name);
+            string list = string.Join(", ", names.ToArray());
+            if (items.Count > 3) list += " y " + (items.Count - 3) + " más";
+            return (items.Count == 1 ? "Queda 1 por actualizar: " : "Quedan " + items.Count + " por actualizar: ") + list + ". Tocá para abrir Actualizador.";
+        }
+
+        public static string ReminderTitle(List<PendingItem> items)
+        {
+            int n = items == null ? 0 : items.Count;
+            return n == 1 ? "Actualizador: queda 1 actualización" : "Actualizador: quedan " + n + " actualizaciones";
+        }
+
+        /// <summary>Lo que se hizo solo, para el aviso: título y texto. <paramref name="categories"/>: lo elegido, en palabras.</summary>
+        public static void Summary(List<UpdateCandidate> tried, List<PendingItem> left, string categories, out string title, out string text)
+        {
+            var ok = new List<string>();
+            var failed = new List<string>();
+            int windows = 0;
+            bool reboot = false;
+            if (tried != null)
+                foreach (var c in tried)
+                {
+                    if (c.Status == UpdateStatus.Instalada || c.Status == UpdateStatus.RequiereReinicio)
+                    {
+                        if (c.Status == UpdateStatus.RequiereReinicio) reboot = true;
+                        if (c.Kind == UpdateKind.WindowsUpdate) windows++;
+                        else ok.Add(ShortName(c.Name));
+                    }
+                    else if (c.Status == UpdateStatus.Fallida || c.Status == UpdateStatus.Error || c.Status == UpdateStatus.Disponible) failed.Add(ShortName(c.Name));
+                }
+            if (windows > 0) ok.Insert(0, windows == 1 ? "1 actualización de Windows" : windows + " actualizaciones de Windows");
+            bool others = left != null && left.Count > 0;
+            title = ok.Count > 0 ? "Actualizador actualizó " + Join(ok) : failed.Count > 0 ? "Actualizador no pudo actualizar todo"
+                  : others ? ReminderTitle(left) : "Actualizador: todo al día";
+            var sb = new StringBuilder();
+            if (failed.Count > 0) sb.Append("No se pudo: ").Append(Join(failed)).Append(". ");
+            if (reboot) sb.Append("Reiniciá el equipo para terminar. ");
+            if (ok.Count == 0 && failed.Count == 0 && !string.IsNullOrEmpty(categories))
+                sb.Append(char.ToUpperInvariant(categories[0])).Append(categories.Substring(1))
+                  .Append(categories.Contains(" y ") || categories.StartsWith("los ", StringComparison.Ordinal) ? " están al día. " : " está al día. ");
+            if (others) sb.Append(ReminderText(left));
+            else if (ok.Count > 0 || failed.Count > 0) sb.Append("No queda nada más por actualizar.");
+            text = sb.ToString().Trim();
+        }
+
+        static string ShortName(string name)
+        {
+            string n = Regex.Replace(name ?? "", @"\s*\((x64|x86|arm64|64-bit|32-bit|usuario)[^)]*\)", "", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Trim();
+            n = Regex.Replace(n, @"\s+\d+(\.\d+)+\s*$", "").Trim();      // «7-Zip 25.01» → «7-Zip»
+            return n.Length > 0 ? n : (name ?? "");
+        }
+
+        static string Join(List<string> parts)
+        {
+            if (parts.Count == 1) return parts[0];
+            if (parts.Count <= 4) return string.Join(", ", parts.GetRange(0, parts.Count - 1).ToArray()) + " y " + parts[parts.Count - 1];
+            return string.Join(", ", parts.GetRange(0, 3).ToArray()) + " y " + (parts.Count - 3) + " más";
+        }
+
+        // ------------------------------------------------------------------ La tarea al iniciar la sesión
+
+        /// <summary>
+        /// La tarea (esquema 1.2): al iniciar la sesión de <paramref name="userName"/>, con <see cref="LogonDelaySeconds"/> de espera,
+        /// como administrador (HighestAvailable: sin preguntar, porque la registra un administrador), una sola a la vez, hasta 12 horas
+        /// (lo que dura recordando), con prioridad baja.
+        /// </summary>
+        public static string TaskXml(string exePath, string userSid, string userName)
+        {
+            if (string.IsNullOrEmpty(exePath)) throw new ArgumentException("ruta vacía", "exePath");
+            var x = new StringBuilder();
+            x.Append("<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n");
+            x.Append("<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n");
+            x.Append("  <RegistrationInfo>\r\n");
+            x.Append("    <Author>").Append(E(AppInfo.Name)).Append("</Author>\r\n");
+            x.Append("    <Description>").Append(E("Al iniciar la sesión busca actualizaciones e instala solas las elegidas (Windows, navegadores, 7-Zip). " +
+                     "No reinicia el equipo ni cierra programas. Se configura en Actualizador › Opciones › Actualizaciones.")).Append("</Description>\r\n");
+            x.Append("  </RegistrationInfo>\r\n");
+            x.Append("  <Triggers>\r\n    <LogonTrigger>\r\n      <Enabled>true</Enabled>\r\n");
+            if (!string.IsNullOrEmpty(userName)) x.Append("      <UserId>").Append(E(userName)).Append("</UserId>\r\n");
+            x.Append("      <Delay>PT").Append(LogonDelaySeconds).Append("S</Delay>\r\n");
+            x.Append("    </LogonTrigger>\r\n  </Triggers>\r\n");
+            x.Append("  <Principals>\r\n    <Principal id=\"Author\">\r\n");
+            if (!string.IsNullOrEmpty(userSid)) x.Append("      <UserId>").Append(E(userSid)).Append("</UserId>\r\n");
+            x.Append("      <LogonType>InteractiveToken</LogonType>\r\n      <RunLevel>HighestAvailable</RunLevel>\r\n");
+            x.Append("    </Principal>\r\n  </Principals>\r\n");
+            x.Append("  <Settings>\r\n");
+            x.Append("    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\n");
+            x.Append("    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n");
+            x.Append("    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n");
+            x.Append("    <AllowHardTerminate>true</AllowHardTerminate>\r\n");
+            x.Append("    <StartWhenAvailable>false</StartWhenAvailable>\r\n");
+            x.Append("    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>\r\n");
+            x.Append("    <IdleSettings>\r\n      <StopOnIdleEnd>false</StopOnIdleEnd>\r\n      <RestartOnIdle>false</RestartOnIdle>\r\n    </IdleSettings>\r\n");
+            x.Append("    <AllowStartOnDemand>true</AllowStartOnDemand>\r\n");
+            x.Append("    <Enabled>true</Enabled>\r\n");
+            x.Append("    <Hidden>false</Hidden>\r\n");
+            x.Append("    <RunOnlyIfIdle>false</RunOnlyIfIdle>\r\n");
+            x.Append("    <WakeToRun>false</WakeToRun>\r\n");
+            x.Append("    <ExecutionTimeLimit>PT12H</ExecutionTimeLimit>\r\n");
+            x.Append("    <Priority>7</Priority>\r\n");
+            x.Append("  </Settings>\r\n");
+            x.Append("  <Actions Context=\"Author\">\r\n    <Exec>\r\n");
+            x.Append("      <Command>").Append(E(exePath)).Append("</Command>\r\n");
+            x.Append("      <Arguments>").Append(Argument).Append("</Arguments>\r\n");
+            int slash = exePath.LastIndexOfAny(new[] { '\\', '/' });
+            string dir = slash > 0 ? exePath.Substring(0, slash) : "";
+            if (!string.IsNullOrEmpty(dir)) x.Append("      <WorkingDirectory>").Append(E(dir)).Append("</WorkingDirectory>\r\n");
+            x.Append("    </Exec>\r\n  </Actions>\r\n</Task>\r\n");
+            return x.ToString();
+        }
+
+        static string E(string s) { return SecurityElement.Escape(s ?? "") ?? ""; }
+
+        /// <summary>¿Por qué no se puede activar desde acá? null si se puede.</summary>
+        public static string Unavailable(OsInfo os, bool portable, bool admin)
+        {
+            if (portable) return "La versión portable no se ejecuta sola al iniciar Windows: la tarea quedaría apuntando a esta carpeta, que la próxima vez " +
+                                 "puede no estar en el equipo. Para usarla, instalá Actualizador (Instalar.cmd de la entrega común).";
+            string why = ScheduledReview.Unavailable(os, false);
+            if (why != null) return why.Replace("La revisión programada", "La actualización automática");
+            if (!admin) return "Para actualizar solo al iniciar Windows, Actualizador tiene que estar abierto como administrador.";
+            return null;
+        }
+
+        static object Folder()
+        {
+            object svc = Com.Create("Schedule.Service");
+            Com.Call(svc, "Connect");
+            return Com.Call(svc, "GetFolder", "\\");
+        }
+
+        /// <summary>Crea o actualiza la tarea del usuario actual. Devuelve null si salió bien; si no, el motivo.</summary>
+        public static string Register()
+        {
+            string why = Unavailable(OsInfo.Detect(), AppInfo.IsPortable, OsInfo.IsAdministrator());
+            if (why != null) return why;
+            try
+            {
+                string sid, name;
+                using (var id = WindowsIdentity.GetCurrent()) { sid = id.User != null ? id.User.Value : null; name = id.Name; }
+                string xml = TaskXml(ScheduledReview.AvisoPath, sid, name);
+                Com.Call(Folder(), "RegisterTask", CurrentTaskName, xml, TASK_CREATE_OR_UPDATE, null, null, TASK_LOGON_INTERACTIVE_TOKEN, null);
+                Log.Info("Actualización automática al iniciar Windows: activada (tarea «" + CurrentTaskName + "», " + ScheduledReview.AvisoPath + ")");
+                return null;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("No se pudo activar la actualización automática: " + ex.Message);
+                return ScheduledReview.Describe(ex);
+            }
+        }
+
+        /// <summary>Borra la tarea del usuario actual (si no existe, no es un error).</summary>
+        public static string Unregister()
+        {
+            try
+            {
+                Com.Call(Folder(), "DeleteTask", CurrentTaskName, 0);
+                Log.Info("Actualización automática al iniciar Windows: desactivada.");
+                return null;
+            }
+            catch (Exception ex)
+            {
+                if (ScheduledReview.NotFound(ex)) return null;
+                Log.Warn("No se pudo desactivar la actualización automática: " + ex.Message);
+                return ScheduledReview.Describe(ex);
+            }
+        }
+
+        /// <summary>¿Está activada (existe la tarea del usuario actual y está habilitada)? false si no se puede saber.</summary>
+        public static bool IsRegistered()
+        {
+            if (!OsInfo.Detect().IsWindows) return false;
+            try
+            {
+                object t = Com.Call(Folder(), "GetTask", CurrentTaskName);
+                return Convert.ToBoolean(Com.Get(t, "Enabled"), CultureInfo.InvariantCulture);
+            }
+            catch { return false; }
+        }
+    }
+}

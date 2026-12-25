@@ -44,6 +44,11 @@ atacante —o un error— no pueda aprovecharlo.
   marcar nunca se instala solo, ni la herramienta del fabricante del equipo (BIOS), ni lo que abre una página.
 - `Actualizador.Cli.exe` y `Actualizador.Aviso.exe` son `asInvoker`: nunca piden elevación por su cuenta.
 - La revisión programada corre con la cuenta del usuario, sin privilegios (LeastPrivilege) y **no instala nada**.
+- La actualización automática (2.0.66, opcional) corre al iniciar la sesión como administrador (HighestAvailable: la registra la
+  ventana, que ya es de administrador) y ejecuta sólo `C:\Program Files\Actualizador\Actualizador.Aviso.exe --automatica` (la portable no
+  puede activarla). Instala únicamente Windows Update (lo recomendado, sin controladores ni versiones preliminares), navegadores web y
+  7-Zip, de las mismas fuentes verificadas que la ventana; de `opciones.json` sólo lee qué categorías y cada cuánto recordar (lo que amplía
+  la confianza sigue exigiendo el sello). Nunca reinicia el equipo ni cierra programas, y con la ventana abierta no instala nada solo.
 - Desde la ventana elevada, las páginas y carpetas se abren en la sesión normal (no queda un navegador como administrador).
 - Se instala en `C:\Program Files\Actualizador` (sólo administradores escriben). `%ProgramData%\Actualizador` se crea con
   dueño Administradores y sin herencia; su subcarpeta `auditoria` no la puede leer un usuario común.

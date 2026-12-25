@@ -1,5 +1,25 @@
 # Cambios
 
+## 2.0.66
+
+Pedido del usuario (25/12/2026): «que el programa se ejecute cuando inicia Windows, haga el escaneo solo y actualice automáticamente
+todas las actualizaciones de Windows, navegadores web y 7-Zip, solo eso; en Opciones, para poder elegir si uno quiere o no; y que salga
+una notificación cada 30 minutos recordando que hay otros programas por actualizar».
+
+- **Actualización automática al iniciar Windows** (Opciones › Actualizaciones › «Actualización automática», desactivada de fábrica):
+  dos minutos después de iniciar la sesión, Actualizador busca e instala solo lo elegido: Windows Update (lo recomendado, sin
+  controladores ni versiones preliminares), navegadores web (Chrome, Edge, Firefox, Brave, Opera, Vivaldi y otros) y 7-Zip. Corre como
+  administrador sin preguntar (lo deja programado la ventana), con prioridad baja, y avisa junto al reloj qué actualizó.
+- **Recordatorio**: si quedan otros programas por actualizar, avisa cada 30 minutos (se elige de 10 a 480, o ninguno) hasta que se
+  actualicen. Antes de cada aviso comprueba, sin buscar de nuevo, qué sigue pendiente (lo instalado desde la ventana o la consola sale
+  solo). Con la ventana de Actualizador abierta no avisa. El ícono junto al reloj tiene «Abrir Actualizador», «No recordar más hasta el
+  próximo inicio» y «Desactivar la actualización automática».
+- Nunca reinicia el equipo (si hace falta, lo dice) ni cierra programas abiertos; con la ventana de Actualizador abierta no instala nada
+  solo; no hace vueltas extra que pudieran traer otros programas. La versión portable no puede activarla (la tarea quedaría apuntando a
+  una carpeta que puede no estar), y con la configuración fijada por la empresa la decide el administrador.
+
+Pruebas nuevas (Pruebas2066.cs).
+
 ## 2.0.65
 
 Auditoría completa pedida por el usuario (17/12/2026). Se revisó el código entero (interfaz, motor, base, consola, aviso y guiones), con
