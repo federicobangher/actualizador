@@ -401,6 +401,13 @@ namespace Actualizador.App
         void RefreshAutoState()
         {
             string why = AutoUpdate.Unavailable(OsInfo.Detect(), AppInfo.IsPortable, OsInfo.IsAdministrator());
+            // 2.0.67: abierta como administrador con otra cuenta, la tarea sería de esa cuenta y nunca correría en esta sesión.
+            if (why == null)
+            {
+                string me = null;
+                try { using (var id = System.Security.Principal.WindowsIdentity.GetCurrent()) me = id.Name; } catch { }
+                why = AutoUpdate.OtherAccount(me, AutoUpdate.SessionUser());
+            }
             if (why != null)
             {
                 autoStart.Checked = false;
@@ -410,8 +417,9 @@ namespace Actualizador.App
             }
             autoWas = AutoUpdate.IsRegistered();
             autoStart.Checked = autoWas;
-            autoState.Text = "Unos minutos después de iniciar la sesión, como administrador y con prioridad baja. Instala sólo lo elegido; nunca reinicia el " +
-                             "equipo ni cierra programas abiertos. Lo demás queda en Actualizador y se recuerda junto al reloj. " +
+            autoState.Text = "Un minuto después de iniciar la sesión, como administrador y con prioridad baja; avisa junto al reloj al empezar y al terminar. " +
+                             "Instala sólo lo elegido; nunca reinicia el equipo ni cierra programas abiertos, y con esta ventana abierta espera a que se cierre. " +
+                             "Lo demás queda en Actualizador y se recuerda junto al reloj. " +
                              (autoWas ? "Ahora: activada." : "Ahora: desactivada.");
         }
 

@@ -13,7 +13,7 @@ namespace Actualizador.Updates
     public sealed class InstallLock : IDisposable
     {
         public const string MutexName = @"Global\Actualizador.Instalacion";
-        public const string BusyMessage = "Otra copia de Actualizador (otra ventana, la consola o una revisión programada) está instalando en este equipo: " +
+        public const string BusyMessage = "Otra copia de Actualizador (otra ventana, la consola o la actualización automática al iniciar Windows) está instalando en este equipo: " +
                                           "esperá a que termine y volvé a intentar. Dos instalaciones a la vez se hacen fallar entre sí.";
 
         /// <summary>Cuánto se espera a que la otra termine antes de desistir.</summary>

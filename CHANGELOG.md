@@ -1,5 +1,25 @@
 # Cambios
 
+## 2.0.67
+
+Pedido del usuario (25/12/2026): «cuando le pongo para que inicie cuando arranca Windows no arranca». Los registros de su PC muestran
+que sí arrancaba solo al iniciar la sesión (14:44, 15:05 y 16:12, como administrador), pero no se veía: el ícono queda escondido junto al
+reloj en Windows 11, sólo avisaba al terminar si había algo y, con la ventana de Actualizador abierta (dos de las tres veces), buscaba y
+terminaba sin hacer nada.
+
+- **Avisa al empezar**: «Actualizador está buscando actualizaciones» (o, con la ventana abierta, que espera a que se cierre). Tocar el
+  aviso abre Actualizador.
+- **Con la ventana abierta espera a que se cierre** y recién ahí busca e instala (antes no hacía nada). Si se abre mientras busca, espera
+  y busca de nuevo. Nunca instala a la par de la ventana.
+- **Al terminar avisa siempre cómo quedó**, también «todo al día».
+- Arranca **un minuto** después de iniciar la sesión (eran dos). La tarea que dejó activada la 2.0.66 se actualiza sola al abrir la
+  ventana; no hace falta desactivarla y volver a activarla.
+- Si Actualizador está abierto como administrador con **otra cuenta** (una cuenta sin permisos a la que Windows le pidió la contraseña de
+  un administrador), Opciones lo explica y no deja activarla: la tarea quedaría para esa otra cuenta y nunca correría en esta sesión.
+- Sólo cuenta la ventana de Actualizador de esta sesión (la de otro usuario conectado no la hace esperar).
+
+Pruebas nuevas (Pruebas2067.cs).
+
 ## 2.0.66
 
 Pedido del usuario (25/12/2026): «que el programa se ejecute cuando inicia Windows, haga el escaneo solo y actualice automáticamente

@@ -139,7 +139,8 @@ namespace Actualizador.Tests
             ns.AddNamespace("t", "http://schemas.microsoft.com/windows/2004/02/mit/task");
             Func<string, string> v = delegate(string path) { var n = doc.SelectSingleNode(path, ns); return n == null ? null : n.InnerText; };
             Eq(@"PC6\Pc6", v("/t:Task/t:Triggers/t:LogonTrigger/t:UserId"), "al iniciar la sesión de ese usuario");
-            Eq("PT120S", v("/t:Task/t:Triggers/t:LogonTrigger/t:Delay"), "dos minutos después (que Windows termine de arrancar)");
+            // 2.0.67: un minuto (era dos; ver Pruebas2067).
+            Eq("PT60S", v("/t:Task/t:Triggers/t:LogonTrigger/t:Delay"), "un minuto después (que Windows termine de arrancar)");
             Eq("HighestAvailable", v("/t:Task/t:Principals/t:Principal/t:RunLevel"), "como administrador, sin preguntar");
             Eq("S-1-5-21-1-2-3-1001", v("/t:Task/t:Principals/t:Principal/t:UserId"), "con su cuenta");
             Eq("IgnoreNew", v("/t:Task/t:Settings/t:MultipleInstancesPolicy"), "una sola a la vez");

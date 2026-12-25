@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security;
 using System.Security.Principal;
 using System.Text;
@@ -77,8 +78,13 @@ namespace Actualizador.Updates
         public const string Argument = "--automatica";
         public const int DefaultReminderMinutes = 30;
         public const int MinReminderMinutes = 10, MaxReminderMinutes = 480;
-        /// <summary>Espera después de iniciar la sesión: que Windows termine de arrancar antes de buscar.</summary>
-        public const int LogonDelaySeconds = 120;
+        /// <summary>
+        /// Espera después de iniciar la sesión: que Windows termine de arrancar antes de buscar. 2.0.67: un minuto (era dos): con dos,
+        /// el usuario reiniciaba, no veía nada, abría la ventana y la actualización automática quedaba sin hacer nada.
+        /// </summary>
+        public const int LogonDelaySeconds = 60;
+        /// <summary>2.0.67: con la ventana abierta se espera a que se cierre (no se instala a la par); como mucho esto.</summary>
+        public static readonly TimeSpan MaxWaitForWindow = TimeSpan.FromHours(10);
         const int TASK_CREATE_OR_UPDATE = 6, TASK_LOGON_INTERACTIVE_TOKEN = 3;
 
         public static int ClampReminder(int minutes)
@@ -236,6 +242,26 @@ namespace Actualizador.Updates
         }
 
         /// <summary>Lo que se hizo solo, para el aviso: título y texto. <paramref name="categories"/>: lo elegido, en palabras.</summary>
+        /// <summary>
+        /// 2.0.67: el aviso al empezar. Pedido del usuario (25/12/2026): «cuando le pongo para que inicie cuando arranca Windows no
+        /// arranca»: arrancaba (los registros lo muestran), pero en silencio (el ícono queda escondido junto al reloj en Windows 11 y sólo
+        /// avisaba al terminar, si había algo). Ahora avisa al empezar, y si la ventana está abierta, que espera a que se cierre.
+        /// </summary>
+        public static void StartNotice(AutoUpdateSettings settings, bool windowOpen, out string title, out string text)
+        {
+            string what = settings == null ? "lo elegido" : "las de " + settings.Describe();
+            if (windowOpen)
+            {
+                title = "Actualizador: actualización automática en espera";
+                text = "Cuando cierres la ventana de Actualizador se buscan e instalan solas " + what + " (sin reiniciar ni cerrar programas).";
+            }
+            else
+            {
+                title = "Actualizador está buscando actualizaciones";
+                text = "Actualización automática: instala solas " + what + ", sin reiniciar ni cerrar programas. Te avisa acá cuando termine.";
+            }
+        }
+
         public static void Summary(List<UpdateCandidate> tried, List<PendingItem> left, string categories, out string title, out string text)
         {
             var ok = new List<string>();
@@ -283,6 +309,105 @@ namespace Actualizador.Updates
         }
 
         // ------------------------------------------------------------------ La tarea al iniciar la sesión
+
+        /// <summary>
+        /// 2.0.67: si la ventana se abrió como administrador con OTRA cuenta (una cuenta sin permisos a la que Windows le pidió la
+        /// contraseña de un administrador), la tarea quedaría para esa otra cuenta y nunca correría al iniciar esta sesión. null si es
+        /// la misma cuenta o no se puede saber.
+        /// </summary>
+        public static string OtherAccount(string processUser, string sessionUser)
+        {
+            if (string.IsNullOrEmpty(processUser) || string.IsNullOrEmpty(sessionUser)) return null;
+            if (string.Equals(processUser.Trim(), sessionUser.Trim(), StringComparison.OrdinalIgnoreCase)) return null;
+            // Sin dominio de un lado («Pc6» y «PC6\Pc6»): se compara sólo el nombre.
+            string a = processUser.Substring(processUser.LastIndexOf('\\') + 1), b = sessionUser.Substring(sessionUser.LastIndexOf('\\') + 1);
+            if ((processUser.IndexOf('\\') < 0 || sessionUser.IndexOf('\\') < 0) && string.Equals(a, b, StringComparison.OrdinalIgnoreCase)) return null;
+            return "Actualizador está abierto como administrador con otra cuenta (" + processUser + ") y la sesión es de " + sessionUser + ": la actualización " +
+                   "automática quedaría para " + processUser + " y no correría al iniciar esta sesión. Para usarla, iniciá sesión con una cuenta de administrador " +
+                   "(Windows Update y los navegadores necesitan permisos de administrador para instalarse solos).";
+        }
+
+        /// <summary>La cuenta de la sesión de Windows donde corre este programa («EQUIPO\usuario»); null si no se puede saber.</summary>
+        public static string SessionUser()
+        {
+            if (!OsInfo.Detect().IsWindows) return null;
+            try
+            {
+                string user = SessionInfo(WTSUserName), domain = SessionInfo(WTSDomainName);
+                if (string.IsNullOrEmpty(user)) return null;
+                return string.IsNullOrEmpty(domain) ? user : domain + "\\" + user;
+            }
+            catch (Exception ex) { Log.Quiet("Cuenta de la sesión", ex); return null; }
+        }
+
+        const int WTSUserName = 5, WTSDomainName = 7;
+        static readonly IntPtr WTS_CURRENT_SERVER_HANDLE = IntPtr.Zero;
+        const int WTS_CURRENT_SESSION = -1;
+
+        [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool WTSQuerySessionInformationW(IntPtr server, int sessionId, int infoClass, out IntPtr buffer, out int bytes);
+        [DllImport("wtsapi32.dll")]
+        static extern void WTSFreeMemory(IntPtr memory);
+
+        static string SessionInfo(int infoClass)
+        {
+            IntPtr buffer; int bytes;
+            if (!WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, infoClass, out buffer, out bytes) || buffer == IntPtr.Zero) return null;
+            try { return Marshal.PtrToStringUni(buffer); }
+            finally { WTSFreeMemory(buffer); }
+        }
+
+        static string ProcessUser()
+        {
+            try { using (var id = WindowsIdentity.GetCurrent()) return id.Name; } catch { return null; }
+        }
+
+        /// <summary>
+        /// 2.0.67: ¿la tarea guardada es de una versión anterior (otra espera al iniciar la sesión, otro ejecutable u otros
+        /// argumentos)? Entonces la ventana la vuelve a guardar sola, sin que haya que desactivarla y activarla.
+        /// </summary>
+        public static bool NeedsRefresh(string taskXml, string exePath)
+        {
+            if (string.IsNullOrEmpty(taskXml)) return false;
+            // El Programador de tareas puede devolver la espera con otra forma (PT60S o PT1M): se compara lo que dura.
+            string delay = XmlValue(taskXml, "Delay");
+            TimeSpan d;
+            try { d = delay == null ? TimeSpan.Zero : System.Xml.XmlConvert.ToTimeSpan(delay); }
+            catch (FormatException) { return true; }
+            if (d != TimeSpan.FromSeconds(LogonDelaySeconds)) return true;
+            if (!string.Equals(XmlValue(taskXml, "Arguments"), Argument, StringComparison.Ordinal)) return true;
+            string command = XmlValue(taskXml, "Command");
+            if (!string.IsNullOrEmpty(exePath) && !string.Equals((command ?? "").Trim('"'), exePath, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        static string XmlValue(string xml, string element)
+        {
+            var m = Regex.Match(xml, "<" + element + ">([^<]*)</" + element + ">", RegexOptions.CultureInvariant);
+            return m.Success ? System.Net.WebUtility.HtmlDecode(m.Groups[1].Value).Trim() : null;
+        }
+
+        /// <summary>
+        /// 2.0.67: lo llama la ventana al abrirse (en segundo plano): si la actualización automática está activada con una tarea de una
+        /// versión anterior, la actualiza. Nunca la activa si no lo estaba.
+        /// </summary>
+        public static void RefreshIfOutdated()
+        {
+            try
+            {
+                if (!OsInfo.Detect().IsWindows || AppInfo.IsPortable || !OsInfo.IsAdministrator()) return;
+                object t;
+                try { t = Com.Call(Folder(), "GetTask", CurrentTaskName); }
+                catch { return; }   // no está activada
+                if (!Convert.ToBoolean(Com.Get(t, "Enabled"), CultureInfo.InvariantCulture)) return;
+                string xml = Convert.ToString(Com.Get(t, "Xml"), CultureInfo.InvariantCulture);
+                if (!NeedsRefresh(xml, ScheduledReview.AvisoPath)) return;
+                string err = Register();
+                Log.Info(err == null ? "Actualización automática: la tarea era de una versión anterior; se actualizó (un minuto después de iniciar la sesión)."
+                                     : "Actualización automática: no se pudo actualizar la tarea de la versión anterior: " + err);
+            }
+            catch (Exception ex) { Log.Quiet("Actualización automática (revisar la tarea)", ex); }
+        }
 
         /// <summary>
         /// La tarea (esquema 1.2): al iniciar la sesión de <paramref name="userName"/>, con <see cref="LogonDelaySeconds"/> de espera,
@@ -357,7 +482,7 @@ namespace Actualizador.Updates
         /// <summary>Crea o actualiza la tarea del usuario actual. Devuelve null si salió bien; si no, el motivo.</summary>
         public static string Register()
         {
-            string why = Unavailable(OsInfo.Detect(), AppInfo.IsPortable, OsInfo.IsAdministrator());
+            string why = Unavailable(OsInfo.Detect(), AppInfo.IsPortable, OsInfo.IsAdministrator()) ?? OtherAccount(ProcessUser(), SessionUser());
             if (why != null) return why;
             try
             {

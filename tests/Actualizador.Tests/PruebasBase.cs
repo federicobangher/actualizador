@@ -527,6 +527,10 @@ namespace Actualizador.Tests
             Run("Actualización automática: recordatorios y avisos", TestRecordatorios2066);
             Run("Actualización automática: la tarea al iniciar la sesión", TestTareaAlIniciarWindows2066);
             Run("versión 2.0.66", TestVersion2066);
+            Run("2.0.67: la actualización automática avisa al empezar y espera a que se cierre la ventana", TestAvisaAlEmpezar2067);
+            Run("2.0.67: abierta como administrador con otra cuenta", TestOtraCuenta2067);
+            Run("2.0.67: la tarea de la versión anterior se actualiza sola", TestTareaVieja2067);
+            Run("versión 2.0.67", TestVersion2067);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

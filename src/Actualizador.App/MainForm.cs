@@ -162,6 +162,7 @@ namespace Actualizador.App
             SessionWatch.Note("ventana abierta, sin tareas en curso");
             CheckPreviousSessions();
             CheckNewVersionInBackground();
+            RefreshAutoUpdateTask();
             ShowUpdates();
             // 2.0.8: no busca al abrir. Sólo con «Buscar actualizaciones» (o si se abrió desde el aviso de la revisión
             // programada, que es tocar «Revisar en Actualizador»).
@@ -314,6 +315,16 @@ namespace Actualizador.App
             });
             t.IsBackground = true;
             t.Name = "sesion-anterior";
+            t.Start();
+        }
+
+        /// <summary>2.0.67: si la actualización automática está activada con la tarea de una versión anterior, se actualiza (en segundo plano).</summary>
+        void RefreshAutoUpdateTask()
+        {
+            if (!isAdmin || AppInfo.IsPortable) return;
+            var t = new Thread(delegate() { AutoUpdate.RefreshIfOutdated(); });
+            t.IsBackground = true;
+            t.Name = "tarea-automatica";
             t.Start();
         }
 
