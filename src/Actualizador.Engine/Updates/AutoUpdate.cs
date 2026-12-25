@@ -21,11 +21,13 @@ namespace Actualizador.Updates
     /// <summary>Qué se actualiza solo al iniciar Windows (opciones de la ventana, en opciones.json).</summary>
     public sealed class AutoUpdateSettings
     {
-        public bool Windows = true, Browsers = true, SevenZip = true;
+        // 2.0.68: Microsoft Office (todas las versiones) en lugar de 7-Zip. Pedido del usuario (25/12/2026): «7-Zip no hace falta, que diga
+        // Microsoft Office todas las versiones y que también lo actualice».
+        public bool Windows = true, Browsers = true, Office = true;
         /// <summary>Cada cuántos minutos se recuerda lo que queda por actualizar (0: nunca).</summary>
         public int ReminderMinutes = AutoUpdate.DefaultReminderMinutes;
 
-        public bool AnyCategory { get { return Windows || Browsers || SevenZip; } }
+        public bool AnyCategory { get { return Windows || Browsers || Office; } }
 
         /// <summary>Lo guardado (claves de opciones.json); lo que falta o no se entiende queda como de fábrica.</summary>
         public static AutoUpdateSettings From(Func<string, string> read)
@@ -34,20 +36,20 @@ namespace Actualizador.Updates
             if (read == null) return s;
             s.Windows = read("autoWindows") != "false";
             s.Browsers = read("autoNavegadores") != "false";
-            s.SevenZip = read("auto7zip") != "false";
+            s.Office = read("autoOffice") != "false";      // «auto7zip» (2.0.66 y 2.0.67) ya no se usa
             int m;
             string raw = read("recordatorioMinutos");
             if (raw != null && int.TryParse(raw.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out m)) s.ReminderMinutes = AutoUpdate.ClampReminder(m);
             return s;
         }
 
-        /// <summary>Qué se actualiza, en palabras («Windows, los navegadores y 7-Zip»).</summary>
+        /// <summary>Qué se actualiza, en palabras («Windows, los navegadores y Office»).</summary>
         public string Describe()
         {
             var parts = new List<string>();
             if (Windows) parts.Add("Windows");
             if (Browsers) parts.Add("los navegadores");
-            if (SevenZip) parts.Add("7-Zip");
+            if (Office) parts.Add("Office");
             if (parts.Count == 0) return "nada";
             if (parts.Count == 1) return parts[0];
             return string.Join(", ", parts.GetRange(0, parts.Count - 1).ToArray()) + " y " + parts[parts.Count - 1];
@@ -127,21 +129,38 @@ namespace Actualizador.Updates
             return BrowserName.IsMatch(name);
         }
 
-        /// <summary>¿Es 7-Zip (el de Igor Pavlov, no otras ediciones como «7-Zip ZS»)?</summary>
-        public static bool IsSevenZip(UpdateCandidate c)
+        /// <summary>Títulos de Microsoft Update de Office instalado con MSI (2007–2016) y de sus programas.</summary>
+        static readonly Regex OfficeTitle = new Regex(@"\bMicrosoft (Office|Word|Excel|PowerPoint|Outlook|Access|Publisher|OneNote|Visio|Project|InfoPath|Lync|" +
+                                                      @"Skype (for Business|Empresarial)|SharePoint Designer|Office Web Components)\b",
+                                                      RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// 2.0.68: ¿es Microsoft Office? De todas las versiones: «Hacer clic y ejecutar» (Microsoft 365, 2016–2024, con su actualizador
+        /// propio: la fila «fabricante:office», o la de winget), los parches de Office instalado con MSI (2007–2016, por Microsoft Update)
+        /// y la fila que activa Microsoft Update, sin la cual Office MSI no recibe parches.
+        /// </summary>
+        public static bool IsOffice(UpdateCandidate c)
         {
-            if (c == null || c.Kind != UpdateKind.Programa) return false;
-            string id = c.Identifier ?? "", name = (c.Name ?? "").Trim();
-            if (id.Equals("7zip.7zip", StringComparison.OrdinalIgnoreCase)) return true;
-            if (id.IndexOf("zstd", StringComparison.OrdinalIgnoreCase) >= 0 || name.StartsWith("7-Zip ZS", StringComparison.OrdinalIgnoreCase) ||
-                name.StartsWith("7-Zip-zstd", StringComparison.OrdinalIgnoreCase)) return false;
-            return Regex.IsMatch(name, @"^7-Zip(\s|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (c == null) return false;
+            string id = c.Identifier ?? "";
+            if (c.Kind == UpdateKind.Programa)
+                return id.Equals("fabricante:office", StringComparison.OrdinalIgnoreCase) || id.StartsWith("Microsoft.Office", StringComparison.OrdinalIgnoreCase);
+            if (c.Kind != UpdateKind.WindowsUpdate) return false;
+            if (id.Equals("microsoft-update", StringComparison.OrdinalIgnoreCase)) return true;
+            if (string.Equals(c.Source, "Microsoft Update", StringComparison.OrdinalIgnoreCase)) return true;
+            return OfficeTitle.IsMatch(c.Name ?? "");
         }
 
-        /// <summary>¿Es una actualización de Windows Update (no un controlador, no una versión preliminar opcional)?</summary>
+        /// <summary>¿Es Office «Hacer clic y ejecutar» (lo que se instala al final: si Word está abierto, espera)?</summary>
+        public static bool IsOfficeProgram(UpdateCandidate c)
+        {
+            return c != null && c.Kind == UpdateKind.Programa && IsOffice(c);
+        }
+
+        /// <summary>¿Es una actualización de Windows Update (no un controlador, no una versión preliminar opcional, no de Office)?</summary>
         public static bool IsWindowsUpdate(UpdateCandidate c)
         {
-            return c != null && c.Kind == UpdateKind.WindowsUpdate;
+            return c != null && c.Kind == UpdateKind.WindowsUpdate && !IsOffice(c);
         }
 
         /// <summary>
@@ -156,7 +175,7 @@ namespace Actualizador.Updates
             {
                 if (c == null || c.Status != UpdateStatus.Disponible || !c.Recommended || c.ManualOnly || c.IgnoredBy != null) continue;
                 if (!UpdateManager.CanInstall(c) || c.ProviderName == SiteProvider.ProviderId) continue;
-                if ((s.Windows && IsWindowsUpdate(c)) || (s.Browsers && IsBrowser(c)) || (s.SevenZip && IsSevenZip(c))) list.Add(c);
+                if ((s.Windows && IsWindowsUpdate(c)) || (s.Browsers && IsBrowser(c)) || (s.Office && IsOffice(c))) list.Add(c);
             }
             return list;
         }
@@ -267,26 +286,30 @@ namespace Actualizador.Updates
             var ok = new List<string>();
             var failed = new List<string>();
             int windows = 0;
-            bool reboot = false;
+            bool reboot = false, office = false, officeAtClose = false;
             if (tried != null)
                 foreach (var c in tried)
                 {
                     if (c.Status == UpdateStatus.Instalada || c.Status == UpdateStatus.RequiereReinicio)
                     {
                         if (c.Status == UpdateStatus.RequiereReinicio) reboot = true;
-                        if (c.Kind == UpdateKind.WindowsUpdate) windows++;
+                        // 2.0.68: los parches de Office (Microsoft Update) se cuentan como «Office», no como actualizaciones de Windows.
+                        if (IsOffice(c)) { if (!office) ok.Add("Office"); office = true; }
+                        else if (c.Kind == UpdateKind.WindowsUpdate) windows++;
                         else ok.Add(ShortName(c.Name));
                     }
+                    else if (c.Status == UpdateStatus.Pendiente && IsOfficeProgram(c)) officeAtClose = true;
                     else if (c.Status == UpdateStatus.Fallida || c.Status == UpdateStatus.Error || c.Status == UpdateStatus.Disponible) failed.Add(ShortName(c.Name));
                 }
             if (windows > 0) ok.Insert(0, windows == 1 ? "1 actualización de Windows" : windows + " actualizaciones de Windows");
             bool others = left != null && left.Count > 0;
             title = ok.Count > 0 ? "Actualizador actualizó " + Join(ok) : failed.Count > 0 ? "Actualizador no pudo actualizar todo"
-                  : others ? ReminderTitle(left) : "Actualizador: todo al día";
+                  : officeAtClose ? "Actualizador: Office se instala al cerrar sus programas" : others ? ReminderTitle(left) : "Actualizador: todo al día";
             var sb = new StringBuilder();
             if (failed.Count > 0) sb.Append("No se pudo: ").Append(Join(failed)).Append(". ");
+            if (officeAtClose) sb.Append("Office se termina de actualizar cuando cierres Word, Excel, Outlook y los demás programas de Office. ");
             if (reboot) sb.Append("Reiniciá el equipo para terminar. ");
-            if (ok.Count == 0 && failed.Count == 0 && !string.IsNullOrEmpty(categories))
+            if (ok.Count == 0 && failed.Count == 0 && !officeAtClose && !string.IsNullOrEmpty(categories))
                 sb.Append(char.ToUpperInvariant(categories[0])).Append(categories.Substring(1))
                   .Append(categories.Contains(" y ") || categories.StartsWith("los ", StringComparison.Ordinal) ? " están al día. " : " está al día. ");
             if (others) sb.Append(ReminderText(left));
@@ -422,7 +445,7 @@ namespace Actualizador.Updates
             x.Append("<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n");
             x.Append("  <RegistrationInfo>\r\n");
             x.Append("    <Author>").Append(E(AppInfo.Name)).Append("</Author>\r\n");
-            x.Append("    <Description>").Append(E("Al iniciar la sesión busca actualizaciones e instala solas las elegidas (Windows, navegadores, 7-Zip). " +
+            x.Append("    <Description>").Append(E("Al iniciar la sesión busca actualizaciones e instala solas las elegidas (Windows, navegadores, Office). " +
                      "No reinicia el equipo ni cierra programas. Se configura en Actualizador › Opciones › Actualizaciones.")).Append("</Description>\r\n");
             x.Append("  </RegistrationInfo>\r\n");
             x.Append("  <Triggers>\r\n    <LogonTrigger>\r\n      <Enabled>true</Enabled>\r\n");

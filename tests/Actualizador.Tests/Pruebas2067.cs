@@ -15,11 +15,11 @@ namespace Actualizador.Tests
             var s = new AutoUpdateSettings();
             string title, text;
             AutoUpdate.StartNotice(s, false, out title, out text);
-            Check(title == "Actualizador está buscando actualizaciones" && text.Contains("instala solas las de Windows, los navegadores y 7-Zip") && text.Contains("cuando termine"),
+            Check(title == "Actualizador está buscando actualizaciones" && text.Contains("instala solas las de Windows, los navegadores y Office") && text.Contains("cuando termine"),
                   "al empezar: " + title + " / " + text);
             AutoUpdate.StartNotice(s, true, out title, out text);
             Check(title.Contains("en espera") && text.StartsWith("Cuando cierres la ventana de Actualizador"), "con la ventana abierta: " + title + " / " + text);
-            s.Windows = false; s.SevenZip = false;
+            s.Windows = false; s.Office = false;
             AutoUpdate.StartNotice(s, false, out title, out text);
             Check(text.Contains("las de los navegadores"), "sólo navegadores: " + text);
             Check(title.Length <= 63, "el título entra en el aviso de Windows");

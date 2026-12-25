@@ -1,5 +1,24 @@
 # Cambios
 
+## 2.0.68
+
+Pedidos del usuario (25/12/2026): «7-Zip no hace falta, que diga Microsoft Office todas las versiones y que también lo actualice» y «en
+modo oscuro no se lee bien las opciones; si podés, arreglá y agrandá un poquito más las letras».
+
+- **Actualización automática: Microsoft Office (todas las versiones) en lugar de 7-Zip.** Microsoft 365 y Office 2016 a 2024 «Hacer clic
+  y ejecutar» se actualizan con el actualizador de Office (firmado por Microsoft, sin preguntar y sin cerrar nada: si Word, Excel u Outlook
+  están abiertos, Office termina de instalar al cerrarlos, y el aviso lo dice). Office 2007 a 2016 instalado con MSI, con sus parches de
+  Microsoft Update; si Microsoft Update está desactivado, se activa (lo mismo que «Recibir actualizaciones de otros productos de Microsoft»).
+  Office se instala al final, para que Windows Update no quede esperando. Los parches de Office ya no cuentan como «Windows»: si se
+  desmarca Office, no se instalan solos. 7-Zip queda entre los demás programas (se recuerda y se actualiza desde la ventana).
+- **Opciones en el tema oscuro**: las casillas deshabilitadas (las de la actualización automática mientras está desactivada) se dibujan con
+  los colores del tema y un gris más claro; antes casi no se veían. El grupo «Actualización automática» ahora ocupa el ancho de los demás y
+  no corta su última línea.
+- **Letra un punto más grande** en todas las ventanas (la de Windows, Segoe UI, de 9 a 10 puntos). Los botones grandes nunca quedan más
+  angostos que su texto, y la ventana de Opciones abre un poco más grande.
+
+Pruebas nuevas (Pruebas2068.cs).
+
 ## 2.0.67
 
 Pedido del usuario (25/12/2026): «cuando le pongo para que inicie cuando arranca Windows no arranca». Los registros de su PC muestran

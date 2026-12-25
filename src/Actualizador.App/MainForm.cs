@@ -77,7 +77,7 @@ namespace Actualizador.App
 
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
-            Font = SystemFonts.MessageBoxFont;
+            Font = Theme.UiFont();      // 2.0.68: un punto más grande
             Text = AppInfo.Title;
             Size = new Size(1180, 760);
             MinimumSize = new Size(860, 540);

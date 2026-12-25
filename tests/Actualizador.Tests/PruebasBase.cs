@@ -531,6 +531,9 @@ namespace Actualizador.Tests
             Run("2.0.67: abierta como administrador con otra cuenta", TestOtraCuenta2067);
             Run("2.0.67: la tarea de la versión anterior se actualiza sola", TestTareaVieja2067);
             Run("versión 2.0.67", TestVersion2067);
+            Run("2.0.68: Microsoft Office (todas las versiones) en lugar de 7-Zip", TestOfficeEnLugarDe7Zip2068);
+            Run("2.0.68: Opciones en el tema oscuro y letra más grande", TestOpcionesEnOscuro2068);
+            Run("versión 2.0.68", TestVersion2068);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

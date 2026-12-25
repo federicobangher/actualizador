@@ -489,8 +489,9 @@ namespace Actualizador.App
             var b = new Button();
             b.Text = text;
             b.AutoSize = false;
-            b.Size = new Size(width, S(40));
             b.Font = role == Theme.Role.Primary || role == Theme.Role.Good ? boldFont : Font;
+            // 2.0.68: con la letra más grande, el botón nunca más angosto que su texto.
+            b.Size = new Size(Math.Max(width, TextRenderer.MeasureText(text ?? "", b.Font).Width + S(28)), S(40));
             Theme.SetRole(b, role);
             Theme.TrackEnabled(b);
             Theme.PaintDisabledText(b);

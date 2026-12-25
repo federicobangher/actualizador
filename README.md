@@ -50,7 +50,7 @@ Códigos de salida: `0` al día / todo instalado · `10` hay pendientes · `3` a
 semanal --dia viernes --hora 12:30`). Busca sin instalar nada y avisa junto al reloj.
 
 **Actualización automática** (2.0.66): Opciones › «Al iniciar Windows, buscar e instalar solas estas actualizaciones» (Windows,
-navegadores web, 7-Zip). Un minuto después de iniciar la sesión avisa junto al reloj que empezó, busca, instala sólo lo elegido (nunca
+navegadores web y, desde la 2.0.68, Microsoft Office de todas las versiones en lugar de 7-Zip). Un minuto después de iniciar la sesión avisa junto al reloj que empezó, busca, instala sólo lo elegido (nunca
 reinicia ni cierra programas abiertos; con la ventana de Actualizador abierta espera a que se cierre), avisa cómo quedó y recuerda, cada
 30 minutos (se puede cambiar), lo que queda por actualizar.
 
@@ -75,7 +75,7 @@ Con el código fuente, `Instalar.cmd` en un equipo sin el SDK baja esa misma ver
 ```
 powershell -ExecutionPolicy Bypass -File build\Build.ps1         # compila y corre las pruebas
 powershell -ExecutionPolicy Bypass -File build\Publish.ps1       # publish\Actualizador (con .NET adentro)
-powershell -ExecutionPolicy Bypass -File build\Empaquetar.ps1    # dist\Actualizador-2.0.67.7z para los equipos (.zip sin 7-Zip)
+powershell -ExecutionPolicy Bypass -File build\Empaquetar.ps1    # dist\Actualizador-2.0.68.7z para los equipos (.zip sin 7-Zip)
 Instalar.cmd                                                     # publica (si hace falta) e instala en este equipo
 Instalar.cmd /quitar                                             # desinstala (también: Configuración › Aplicaciones, o Más › Desinstalar)
 Publicar.cmd                                                     # publica esta versión en GitHub: los equipos se actualizan solos
@@ -99,7 +99,7 @@ Firma de código con un certificado comercial (Authenticode): `build\Publish.ps1
 Además de la que se instala, una que **no se instala**: para llevar en un pendrive y usar equipo por equipo.
 
 ```
-Portable.cmd                                                     # dist\Actualizador-2.0.67-portable.7z (o .zip sin 7-Zip)
+Portable.cmd                                                     # dist\Actualizador-2.0.68-portable.7z (o .zip sin 7-Zip)
 powershell -ExecutionPolicy Bypass -File build\EmpaquetarPortable.ps1 -CertificadoHuella <huella>   # firmada
 ```
 

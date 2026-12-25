@@ -78,7 +78,8 @@ namespace Actualizador.App
                 Good = Rgb(0x16, 0xA3, 0x4A); GoodHover = Rgb(0x15, 0x80, 0x3D); GoodText = Rgb(0x4A, 0xDE, 0x80);
                 Warn = Rgb(0xFB, 0x92, 0x3C); Bad = Rgb(0xF8, 0x71, 0x71); Info = Rgb(0xA7, 0x8B, 0xFA);
                 Selection = Rgb(0x3B, 0x2A, 0x5C); SelectionText = Rgb(0xF4, 0xF4, 0xF5); HeaderBack = Rgb(0x25, 0x27, 0x2D);
-                Disabled = Rgb(0x2C, 0x2F, 0x36); DisabledText = Rgb(0x6E, 0x74, 0x80); CheckBorder = Rgb(0x7A, 0x80, 0x8C);
+                // 2.0.68: el texto deshabilitado, más claro (se leía mal: «en modo oscuro no se lee bien las opciones»).
+                Disabled = Rgb(0x2C, 0x2F, 0x36); DisabledText = Rgb(0x9A, 0xA0, 0xAB); CheckBorder = Rgb(0x7A, 0x80, 0x8C);
             }
             else
             {
@@ -96,6 +97,22 @@ namespace Actualizador.App
         }
 
         static Color Rgb(int r, int g, int b) { return Color.FromArgb(r, g, b); }
+
+        static Font uiFont;
+
+        /// <summary>
+        /// 2.0.68: la letra de todas las ventanas: la de los cuadros de mensaje de Windows (Segoe UI) un punto más grande. Pedido del
+        /// usuario (25/12/2026): «agrandar un poquito más las letras». Las ventanas secundarias usan la de la principal.
+        /// </summary>
+        public static Font UiFont()
+        {
+            if (uiFont != null) return uiFont;
+            using (var sys = SystemFonts.MessageBoxFont)
+                uiFont = new Font(sys.FontFamily, sys.SizeInPoints + UiFontExtraPoints, FontStyle.Regular, GraphicsUnit.Point);
+            return uiFont;
+        }
+
+        public const float UiFontExtraPoints = 1f;
 
         public static void SetRole(Control c, Role r)
         {
@@ -174,6 +191,7 @@ namespace Actualizador.App
                 // El dibujo del sistema pinta la casilla en claro; en oscuro, plana con los colores del tema.
                 b.FlatStyle = Dark ? FlatStyle.Flat : FlatStyle.Standard;
                 if (Dark) { b.FlatAppearance.BorderColor = CheckBorder; b.FlatAppearance.CheckedBackColor = Accent; }
+                PaintDisabledCheck(b);
                 return;
             }
             if (c is GroupBox) { c.ForeColor = Text; return; }
@@ -252,6 +270,53 @@ namespace Actualizador.App
                 using (var back = new SolidBrush(btn.BackColor)) e.Graphics.FillRectangle(back, r);
                 TextRenderer.DrawText(e.Graphics, btn.Text, btn.Font, btn.ClientRectangle, DisabledText,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            };
+        }
+
+        static readonly HashSet<ButtonBase> disabledPainted = new HashSet<ButtonBase>();
+
+        /// <summary>
+        /// 2.0.68: una casilla (o una opción) deshabilitada, en el tema oscuro. WinForms la pinta con el gris del sistema, grabado, que sobre
+        /// el fondo oscuro casi no se ve (pedido del usuario, 25/12/2026: «en modo oscuro no se lee bien las opciones»). Se dibuja entera con
+        /// los colores del tema. Habilitada, la dibuja WinForms como siempre.
+        /// </summary>
+        static void PaintDisabledCheck(ButtonBase b)
+        {
+            if (!disabledPainted.Add(b)) return;
+            b.Disposed += delegate { disabledPainted.Remove(b); };
+            b.EnabledChanged += delegate { b.Invalidate(); };
+            b.Paint += delegate(object s, PaintEventArgs e)
+            {
+                if (!Dark || b.Enabled) return;
+                var g = e.Graphics;
+                float scale = Math.Max(1f, g.DpiX / 96f);
+                using (var back = new SolidBrush(b.BackColor)) g.FillRectangle(back, b.ClientRectangle);
+                int size = (int)Math.Round(13 * scale);
+                var box = new Rectangle(b.Padding.Left + 1, (b.Height - size) / 2, size, size);
+                bool on = b is CheckBox ? ((CheckBox)b).Checked : b is RadioButton && ((RadioButton)b).Checked;
+                var old = g.SmoothingMode;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var fill = new SolidBrush(Disabled))
+                using (var pen = new Pen(DisabledText, Math.Max(1f, scale)))
+                {
+                    if (b is RadioButton)
+                    {
+                        g.FillEllipse(fill, box); g.DrawEllipse(pen, box);
+                        if (on) using (var dot = new SolidBrush(DisabledText)) { var d = box; d.Inflate(-(int)(4 * scale), -(int)(4 * scale)); g.FillEllipse(dot, d); }
+                    }
+                    else
+                    {
+                        g.FillRectangle(fill, box); g.DrawRectangle(pen, box.X, box.Y, box.Width - 1, box.Height - 1);
+                        if (on)
+                            using (var tick = new Pen(DisabledText, Math.Max(1.5f, 2f * scale)))
+                                g.DrawLines(tick, new[] { new PointF(box.X + size * 0.22f, box.Y + size * 0.52f), new PointF(box.X + size * 0.42f, box.Y + size * 0.72f),
+                                                          new PointF(box.X + size * 0.78f, box.Y + size * 0.30f) });
+                    }
+                }
+                g.SmoothingMode = old;
+                var text = new Rectangle(box.Right + (int)Math.Round(4 * scale), 0, Math.Max(0, b.Width - box.Right - (int)Math.Round(4 * scale)), b.Height);
+                TextRenderer.DrawText(g, b.Text, b.Font, text, DisabledText,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             };
         }
 

@@ -33,11 +33,7 @@ namespace Actualizador.Tests
             Check(!AutoUpdate.IsBrowser(Fila2066(UpdateKind.Programa, "Google Chrome Remote Desktop Host", "", WingetProvider.ProviderId, "1", "2")), "Escritorio remoto de Chrome tampoco");
             Check(!AutoUpdate.IsBrowser(Fila2066(UpdateKind.Store, "Microsoft Edge", "", StoreProvider.ProviderId, "1", "2")), "sólo programas");
 
-            // 7-Zip (no otras ediciones).
-            Check(AutoUpdate.IsSevenZip(Fila2066(UpdateKind.Programa, "7-Zip 25.01 (x64)", "7zip.7zip", WingetProvider.ProviderId, "25.01", "26.00")), "7-Zip de winget");
-            Check(AutoUpdate.IsSevenZip(Fila2066(UpdateKind.Programa, "7-Zip 25.01 (x64)", "", VendorProvider.ProviderId, "25.01", "26.00")), "7-Zip de la página oficial");
-            Check(!AutoUpdate.IsSevenZip(Fila2066(UpdateKind.Programa, "7-Zip ZS 24.09 (x64)", "mcmilk.7zip-zstd", WingetProvider.ProviderId, "1", "2")) &&
-                  !AutoUpdate.IsSevenZip(Fila2066(UpdateKind.Programa, "PeaZip", "Giorgiotani.Peazip", WingetProvider.ProviderId, "1", "2")), "otras ediciones u otros compresores no");
+            // 2.0.68: 7-Zip ya no se instala solo; en su lugar, Microsoft Office (pedido del usuario; ver Pruebas2068).
 
             // Lo que se instala solo.
             var wu = Fila2066(UpdateKind.WindowsUpdate, "2026-12 Actualización acumulativa (KB5048685)", "kb", WindowsUpdateProvider.ProviderId, "", "");
@@ -51,12 +47,12 @@ namespace Actualizador.Tests
             var braveAlDia = Fila2066(UpdateKind.Programa, "Brave", "Brave.Brave", WingetProvider.ProviderId, "1.73", "1.73"); braveAlDia.Status = UpdateStatus.AlDia;
             var todo = new List<UpdateCandidate> { wu, wuOpcional, driver, chrome, firefoxRepetido, siete, sietePagina, vlc, braveAlDia };
             var elegido = AutoUpdate.SelectAutomatic(todo, new AutoUpdateSettings());
-            Check(elegido.Count == 3 && elegido.Contains(wu) && elegido.Contains(chrome) && elegido.Contains(siete),
-                  "Windows, Chrome y 7-Zip; no lo opcional, los controladores, lo que ya se repitió, lo que sólo abre la página ni VLC: " + elegido.Count);
-            var soloWindows = new AutoUpdateSettings { Browsers = false, SevenZip = false };
+            Check(elegido.Count == 2 && elegido.Contains(wu) && elegido.Contains(chrome) && !elegido.Contains(siete),
+                  "Windows y Chrome (2.0.68: 7-Zip ya no); no lo opcional, los controladores, lo que ya se repitió, lo que sólo abre la página ni VLC: " + elegido.Count);
+            var soloWindows = new AutoUpdateSettings { Browsers = false, Office = false };
             Check(AutoUpdate.SelectAutomatic(todo, soloWindows).Count == 1 && soloWindows.Describe() == "Windows", "se respeta lo elegido");
-            Eq("Windows, los navegadores y 7-Zip", new AutoUpdateSettings().Describe(), "descripción");
-            Eq("nada", new AutoUpdateSettings { Windows = false, Browsers = false, SevenZip = false }.Describe(), "nada elegido");
+            Eq("Windows, los navegadores y Office", new AutoUpdateSettings().Describe(), "descripción");
+            Eq("nada", new AutoUpdateSettings { Windows = false, Browsers = false, Office = false }.Describe(), "nada elegido");
 
             // Lo que queda: lo de «Para actualizar» (VLC), sin lo que se acaba de instalar.
             wu.Status = UpdateStatus.Instalada; chrome.Status = UpdateStatus.Instalada; siete.Status = UpdateStatus.Fallida;
@@ -69,7 +65,7 @@ namespace Actualizador.Tests
             var d = new Dictionary<string, string>();
             Func<string, string> leer = delegate(string k) { string v; return d.TryGetValue(k, out v) ? v : null; };
             var s = AutoUpdateSettings.From(leer);
-            Check(s.Windows && s.Browsers && s.SevenZip && s.ReminderMinutes == 30, "de fábrica: todo y cada 30 minutos");
+            Check(s.Windows && s.Browsers && s.Office && s.ReminderMinutes == 30, "de fábrica: todo y cada 30 minutos");
             d["autoNavegadores"] = "false"; d["recordatorioMinutos"] = "5";
             s = AutoUpdateSettings.From(leer);
             Check(!s.Browsers && s.Windows && s.ReminderMinutes == AutoUpdate.MinReminderMinutes, "sin navegadores; 5 minutos sube al mínimo (10)");

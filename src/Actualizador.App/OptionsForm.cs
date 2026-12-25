@@ -51,7 +51,7 @@ namespace Actualizador.App
         ReviewSchedule scheduleBefore;
         // 2.0.66: actualización automática al iniciar Windows
         readonly CheckBox autoStart = new CheckBox();
-        readonly CheckBox autoWindows = new CheckBox(), autoBrowsers = new CheckBox(), autoSevenZip = new CheckBox();
+        readonly CheckBox autoWindows = new CheckBox(), autoBrowsers = new CheckBox(), autoOffice = new CheckBox();
         readonly CheckBox autoRemind = new CheckBox();
         readonly NumericUpDown autoMinutes = new NumericUpDown();
         readonly Label autoState = new Label();
@@ -82,12 +82,12 @@ namespace Actualizador.App
             this.settings = settings;
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
-            Font = SystemFonts.MessageBoxFont;
+            Font = Theme.UiFont();      // 2.0.68: un punto más grande
             Text = "Opciones";
             FormBorderStyle = FormBorderStyle.Sizable;
             MinimizeBox = false; MaximizeBox = false; ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
-            Size = new Size(760, 660);
+            Size = new Size(820, 700);
             MinimumSize = new Size(520, 520);
 
             var body = BuildUpdatesTab();
@@ -240,8 +240,12 @@ namespace Actualizador.App
             autoStart.AutoSize = true;
             var autoRow = Flow();
             autoRow.Margin = new Padding(20, 0, 0, 0);
-            autoWindows.Text = "Windows (Windows Update)"; autoBrowsers.Text = "Navegadores web"; autoSevenZip.Text = "7-Zip";
-            foreach (var c in new[] { autoWindows, autoBrowsers, autoSevenZip }) { c.AutoSize = true; c.Margin = new Padding(3, 3, 12, 3); autoRow.Controls.Add(c); }
+            // 2.0.68: Microsoft Office (todas las versiones) en lugar de 7-Zip (pedido del usuario).
+            autoWindows.Text = "Windows (Windows Update)"; autoBrowsers.Text = "Navegadores web"; autoOffice.Text = "Microsoft Office (todas las versiones)";
+            foreach (var c in new[] { autoWindows, autoBrowsers, autoOffice }) { c.AutoSize = true; c.Margin = new Padding(3, 3, 12, 3); autoRow.Controls.Add(c); }
+            tips.SetToolTip(autoOffice, "Microsoft 365 y Office 2016 a 2024 «Hacer clic y ejecutar», con el actualizador de Office (si Word u Outlook están abiertos, " +
+                "se termina de instalar al cerrarlos), y Office 2007 a 2016 instalado con MSI, por Microsoft Update (si está desactivado, se activa: es lo mismo que " +
+                "«Recibir actualizaciones de otros productos de Microsoft» en Windows Update).");
             var remindRow = Flow();
             remindRow.Margin = new Padding(20, 0, 0, 0);
             autoRemind.Text = "Recordar cada"; autoRemind.AutoSize = true;
@@ -249,16 +253,16 @@ namespace Actualizador.App
             var lblMin = new Label(); lblMin.Text = "minutos si quedan otros programas por actualizar"; lblMin.AutoSize = true; lblMin.Margin = new Padding(6, 6, 0, 0);
             remindRow.Controls.Add(autoRemind); remindRow.Controls.Add(autoMinutes); remindRow.Controls.Add(lblMin);
             autoState.AutoSize = true; autoState.ForeColor = SystemColors.GrayText; autoState.Margin = new Padding(3, 6, 3, 0);
-            autoState.MaximumSize = new Size(560, 0);
             auto.Controls.Add(autoStart); auto.Controls.Add(autoRow); auto.Controls.Add(remindRow); auto.Controls.Add(autoState);
-            outer.Controls.Add(Group("Actualización automática", auto));
-            autoWindows.Checked = settings.AutoWindows; autoBrowsers.Checked = settings.AutoBrowsers; autoSevenZip.Checked = settings.AutoSevenZip;
+            var grpAuto = Group("Actualización automática", auto);
+            outer.Controls.Add(grpAuto);
+            autoWindows.Checked = settings.AutoWindows; autoBrowsers.Checked = settings.AutoBrowsers; autoOffice.Checked = settings.AutoOffice;
             autoRemind.Checked = settings.ReminderMinutes > 0;
             autoMinutes.Value = Math.Max(autoMinutes.Minimum, Math.Min(autoMinutes.Maximum, settings.ReminderMinutes > 0 ? settings.ReminderMinutes : AutoUpdate.DefaultReminderMinutes));
             EventHandler autoEnable = delegate
             {
                 bool on = autoStart.Checked && autoStart.Enabled;
-                autoWindows.Enabled = autoBrowsers.Enabled = autoSevenZip.Enabled = autoRemind.Enabled = on;
+                autoWindows.Enabled = autoBrowsers.Enabled = autoOffice.Enabled = autoRemind.Enabled = on;
                 autoMinutes.Enabled = on && autoRemind.Checked;
             };
             autoStart.CheckedChanged += autoEnable;
@@ -338,20 +342,29 @@ namespace Actualizador.App
             EventHandler fit = delegate
             {
                 int w = Math.Max(300, outer.ClientSize.Width - outer.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - 8);
-                foreach (var l in new[] { scheduleState, lblVer, versionState, lblCat, catalogState, lblOwn }) l.MaximumSize = new Size(w - 30, 0);
+                // 2.0.68: también el grupo «Actualización automática» (2.0.66): quedaba de 560 × 120 y cortaba su última línea.
+                foreach (var l in new[] { scheduleState, autoState, lblVer, versionState, lblCat, catalogState, lblOwn }) l.MaximumSize = new Size(w - 30, 0);
                 if (lblPolicy != null) lblPolicy.MaximumSize = new Size(w - 10, 0);
                 ignored.Width = w - 30;
                 // El alto de cada grupo se calcula: un GroupBox que se ajusta solo a un contenido que también se ajusta
                 // solo no siempre llega a una medida estable.
-                foreach (var g in new[] { grpOwn, grpSched, grpIgn, grpVer, grpCat })
+                foreach (var g in new[] { grpOwn, grpSched, grpAuto, grpIgn, grpVer, grpCat })
                 {
                     var content = g.Controls[0];
                     g.Width = w;
-                    g.Height = content.GetPreferredSize(new Size(w - g.Padding.Horizontal - 6, 0)).Height + g.Padding.Vertical + 22;
+                    int h = content.GetPreferredSize(new Size(w - g.Padding.Horizontal - 6, 0)).Height;
+                    // 2.0.68: una fila que se parte en dos renglones (las casillas de la actualización automática, con la letra más grande o
+                    // la ventana angosta) no entra en el alto «preferido»: se usa también dónde termina de verdad cada fila.
+                    content.PerformLayout();
+                    foreach (Control k in content.Controls) if (k.Visible) h = Math.Max(h, k.Bottom + k.Margin.Bottom + content.Padding.Bottom);
+                    g.Height = h + g.Padding.Vertical + 22;
                 }
             };
             outer.Resize += fit;
             outer.HandleCreated += fit;
+            // 2.0.68: el estado de la revisión programada y de la actualización automática se escribe al abrir (Load), después de
+            // calcular el alto de su grupo: la última línea quedaba cortada. Ahora el alto se recalcula cada vez que cambia ese texto.
+            foreach (var l in new Control[] { scheduleState, autoState, versionState, catalogState }) l.TextChanged += fit;
             return outer;
         }
 
@@ -546,7 +559,7 @@ namespace Actualizador.App
             settings.OfferBetas = betas.Checked && betas.Enabled;
             settings.AutoWindows = autoWindows.Checked;
             settings.AutoBrowsers = autoBrowsers.Checked;
-            settings.AutoSevenZip = autoSevenZip.Checked;
+            settings.AutoOffice = autoOffice.Checked;
             settings.ReminderMinutes = autoRemind.Checked ? (int)autoMinutes.Value : 0;
             settings.IncludeFirmware = firmware.Checked && firmware.Enabled;
             settings.InstallWinget = installWinget.Checked;
@@ -562,7 +575,7 @@ namespace Actualizador.App
             // 2.0.66: actualización automática al iniciar Windows (sin ninguna categoría elegida, queda desactivada).
             if (autoStart.Enabled)
             {
-                bool want = autoStart.Checked && (autoWindows.Checked || autoBrowsers.Checked || autoSevenZip.Checked);
+                bool want = autoStart.Checked && (autoWindows.Checked || autoBrowsers.Checked || autoOffice.Checked);
                 if (want != autoWas)
                 {
                     string err = want ? AutoUpdate.Register() : AutoUpdate.Unregister();

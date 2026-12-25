@@ -1,5 +1,5 @@
 // 2.0.66: Actualizador.Aviso.exe --automatica, lo que abre la tarea «Actualización automática» al iniciar la sesión (ver AutoUpdate).
-// Busca, instala solo lo elegido en Opciones (Windows, navegadores, 7-Zip), avisa qué hizo y, si quedan otros por actualizar, los
+// Busca, instala solo lo elegido en Opciones (Windows, navegadores, Office), avisa qué hizo y, si quedan otros por actualizar, los
 // recuerda junto al reloj cada tantos minutos hasta que se actualicen (con la ventana, la consola o solos) o se pida no recordar más.
 // Nunca reinicia el equipo ni cierra programas abiertos; con la ventana de Actualizador abierta no instala nada solo.
 // 2.0.67: avisa al empezar (antes corría en silencio y parecía que no arrancaba), con la ventana abierta espera a que se cierre (antes
@@ -171,7 +171,16 @@ namespace Actualizador.Aviso
                             foreach (var c in chosen) names.Add(c.Name);
                             Log.Info("Actualización automática: se instala " + string.Join(", ", names.ToArray()));
                             SetText("Actualizador: actualizando " + settings.Describe() + "…");
-                            tried = manager.InstallUntilDone(ctx, report, chosen, true, delegate(UpdateCandidate c) { }, null);
+                            // 2.0.68: Office «Hacer clic y ejecutar» al final: con Word u Outlook abiertos espera a que se cierren (hasta 45
+                            // minutos) y Windows Update, que se instala último, quedaba esperando.
+                            var first = chosen.FindAll(delegate(UpdateCandidate c) { return !AutoUpdate.IsOfficeProgram(c); });
+                            var office = chosen.FindAll(AutoUpdate.IsOfficeProgram);
+                            if (first.Count > 0) tried = manager.InstallUntilDone(ctx, report, first, true, delegate(UpdateCandidate c) { }, null);
+                            if (office.Count > 0)
+                            {
+                                SetText("Actualizador: actualizando Office…");
+                                tried.AddRange(manager.InstallUntilDone(ctx, report, office, first.Count == 0, delegate(UpdateCandidate c) { }, null));
+                            }
                             Log.Info("Actualización automática: " + InstallTally.Of(tried).Text());
                         }
                         lock (report.Updates) all = new List<UpdateCandidate>(report.Updates);
