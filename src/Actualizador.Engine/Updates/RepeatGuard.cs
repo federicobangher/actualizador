@@ -233,6 +233,9 @@ namespace Actualizador.Updates
                            UpdateCandidate.KindText(c.Kind) == e.Kind;
                 });
                 if (rows.Count == 0) continue;                                   // ya no está instalado (o cambió de nombre al actualizarse)
+                // 2.0.77: lo que falló era de otra versión mayor que la fuente oficial no ofrece para lo instalado (Epic Games Launcher: la app
+                // nueva 0.x y el launcher anterior 1.3.x de winget; Node.js de otra rama): no queda «pendiente» de algo que no corresponde.
+                if (rows.Exists(delegate(UpdateCandidate c) { return OtherMajorNotOffered(c, offered); })) continue;
                 // ¿Alguna copia (por nombre o por su identificador) ya llegó a la versión que se ofrecía? Entonces se actualizó.
                 bool reached = false;
                 foreach (var c in all)
@@ -263,6 +266,15 @@ namespace Actualizador.Updates
                 }
             }
             return kept;
+        }
+
+        static bool OtherMajorNotOffered(UpdateCandidate c, string offered)
+        {
+            var plan = c != null ? c.ProviderTag as VendorPlan : null;
+            if (plan == null || plan.Check == null || !plan.Check.SameMajorOnly) return false;
+            string inst = LeadingVersion((c.InstalledVersion ?? "").Trim());
+            int a = VendorCatalog.MajorOf(inst), b = VendorCatalog.MajorOf(offered);
+            return a >= 0 && b >= 0 && a != b;
         }
 
         static string Hint(UpdateKind k)

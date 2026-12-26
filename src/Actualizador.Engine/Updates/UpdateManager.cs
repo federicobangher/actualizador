@@ -707,6 +707,34 @@ namespace Actualizador.Updates
             {
                 if (v.ProviderName != VendorProvider.ProviderId || v.Kind != UpdateKind.Programa) continue;
                 var others = all.FindAll(delegate(UpdateCandidate o) { return !drop.Contains(o) && VendorProvider.Covers(v, o); });
+                // 2.0.77: lo que otra fuente ofrece de otra versión mayor es OTRO producto (Epic Games Launcher: winget ofrece el launcher anterior,
+                // 1.3.x, para la app nueva, 0.x). Nunca se instala en su lugar, aunque esta vez no se haya podido leer la página oficial.
+                var vplan = v.ProviderTag as VendorPlan;
+                if (vplan != null && vplan.Check != null && !string.IsNullOrEmpty(vplan.Check.OtherMajorIsOtherProduct))
+                {
+                    int mine = VendorCatalog.MajorOf(v.InstalledVersion);
+                    foreach (var o in others.ToArray())
+                    {
+                        if (o.ProviderName == VendorProvider.ProviderId || mine < 0 || VendorCatalog.MajorOf(o.AvailableVersion) < 0 || VendorCatalog.MajorOf(o.AvailableVersion) == mine) continue;
+                        string note = vplan.Check.OtherMajorIsOtherProduct.Replace("{v}", o.AvailableVersion);
+                        if (v.Status == UpdateStatus.Error)
+                        {
+                            o.Status = UpdateStatus.NoVerificable;
+                            o.Installable = false;
+                            o.Recommended = false;
+                            o.NotFromHere = true;
+                            o.AvailableVersion = "";
+                            o.Detail = "No se pudo leer la página oficial de " + vplan.Product + " (" + vplan.Check.Domain + ") para saber si está al día. " + note;
+                        }
+                        else
+                        {
+                            drop.Add(o);
+                            others.Remove(o);
+                            v.Detail = (v.Detail ?? "").TrimEnd() + " " + note;
+                        }
+                    }
+                    if (v.Status == UpdateStatus.Error && others.Count > 0) { drop.Add(v); continue; }
+                }
                 // 2.0.12: winget se prefiere sólo si ofrece EXACTAMENTE la versión que publica el fabricante (trae el hash de su
                 // catálogo). Si ofrece otra, manda la página oficial: una más vieja se reemplaza por la del fabricante, y una más nueva
                 // que el fabricante todavía no publica no se ofrece (7-Zip: una 26.06 en GitHub que 7-zip.org no publicaba).
@@ -729,7 +757,11 @@ namespace Actualizador.Updates
                         var plan = v.ProviderTag as VendorPlan;
                         string product = plan != null && plan.Product.Length > 0 ? plan.Product : v.Name;
                         string site = plan != null && plan.Check != null && !string.IsNullOrEmpty(plan.Check.Domain) ? plan.Check.Domain : "su fabricante";
-                        if (plan != null && plan.Check != null && plan.Check.SameMajorOnly && NodeJs.Major(o.AvailableVersion) != NodeJs.Major(v.AvailableVersion))
+                        if (plan != null && plan.Check != null && plan.Check.SameMajorOnly && !string.IsNullOrEmpty(plan.Check.OtherMajorIsOtherProduct) &&
+                            VendorCatalog.MajorOf(o.AvailableVersion) != VendorCatalog.MajorOf(v.AvailableVersion))
+                            // 2.0.77: Epic Games Launcher: lo de winget es el launcher anterior, otro producto.
+                            v.Detail = (v.Detail ?? "").TrimEnd() + " " + plan.Check.OtherMajorIsOtherProduct.Replace("{v}", o.AvailableVersion);
+                        else if (plan != null && plan.Check != null && plan.Check.SameMajorOnly && NodeJs.Major(o.AvailableVersion) != NodeJs.Major(v.AvailableVersion))
                             // 2.0.72: Node.js: la de winget es de otra rama (versión mayor).
                             v.Detail = (v.Detail ?? "").TrimEnd() + " " + (o.ProviderName == WingetProvider.ProviderId ? "winget" : "Otra fuente") + " ofrece la " +
                                        o.AvailableVersion + ", de otra rama (versión mayor), que puede no ser compatible con lo que usa " + product +

@@ -121,6 +121,11 @@ namespace Actualizador.Updates
         /// manda (puede romper lo que usa el programa).
         /// </summary>
         public bool SameMajorOnly;
+        /// <summary>
+        /// 2.0.77: con <see cref="SameMajorOnly"/>, lo que ofrece winget de otra versión mayor es OTRO producto, no otra rama (Epic Games
+        /// Launcher: la app nueva es la 0.x y winget ofrece la 1.3.x, el launcher anterior). Texto para la fila; «{v}» es la versión de winget.
+        /// </summary>
+        public string OtherMajorIsOtherProduct;
         public bool InstallerHasProductVersion;      // la versión del .exe descargado es la del producto (se rechaza una más vieja)
         /// <summary>Vino del catálogo de fuentes oficiales (JSON), no del programa: se instala sólo con el firmante de lo instalado.</summary>
         public bool FromCatalogFile;
@@ -547,6 +552,31 @@ namespace Actualizador.Updates
             samsungUsb.HowToUpdate = "Bajá el instalador de la página de Samsung para desarrolladores e instalalo (reemplaza al anterior).";
             list.Add(samsungUsb);
 
+            // Epic Games Launcher, la app nueva (2.0.77, diagnóstico del usuario del 26/12/2026 19:35: «en la página oficial está la aplicación
+            // nueva»): Epic la rehízo desde cero («Epic Games Launcher Preview», desde el 14/10/2026), se instala por usuario en
+            // %LOCALAPPDATA%\Epic Games\Launcher, numera 0.x (la 0.139.0 es del 18/12/2026) y se registra con el MISMO nombre y editor que el
+            // launcher anterior. winget no las distingue y ofrece el launcher anterior (EpicGames.EpicGamesLauncher 1.3.210.0) como si fuera
+            // más nuevo: fallaba siempre («sin instalador aplicable») y la fila decía «Falló 3 veces». Se compara con sus notas de versión
+            // oficiales; la app se actualiza sola (baja la versión nueva y la instala cuando la computadora está sin uso).
+            var epic = new VendorCheck();
+            epic.Id = "epic-games-launcher-nuevo";
+            epic.Vendor = "Epic Games (launcher.epicgames.com)";
+            epic.Product = "Epic Games Launcher";
+            epic.Name = new Regex(@"^Epic Games Launcher$", RX);
+            epic.Extra = delegate(InstalledProgram p) { return EpicLauncherIsNew(p); };
+            epic.Url = "https://launcher.epicgames.com/release-notes";
+            epic.InfoUrl = "https://launcher.epicgames.com/";
+            epic.Domain = "epicgames.com";
+            epic.Feed = VendorFeed.PageRegex;
+            epic.Version = new Regex(@"\bVersion(?:\s|&nbsp;|<[^>]{0,200}>)*(?<v>0\.\d{1,4}\.\d{1,4})(?![\d.])", RX);
+            epic.ExactVersion = true;          // toda la app se llama «Preview»: no es una versión preliminar
+            epic.Install = VendorInstall.None;
+            epic.Recommended = false;
+            epic.SameMajorOnly = true;
+            epic.OtherMajorIsOtherProduct = "winget ofrece la {v}, que es el launcher anterior (otro producto con el mismo nombre), no una versión más nueva de esta app: no se ofrece.";
+            epic.HowToUpdate = "La app se actualiza sola: baja la versión nueva y la instala cuando la computadora está sin uso. También podés bajar su instalador de launcher.epicgames.com.";
+            list.Add(epic);
+
             // Gpg4win (2.0.74, pedido del usuario, 26/12/2026, la computadora del cliente: «Urgente: actualizar Gpg4win (3.1.15)»): no se
             // encontraba porque winget lo publica como GnuPG.Gpg4win y el programa se registra con el editor «The Gpg4win Project». Se
             // compara con su página oficial (gpg4win.org, la de «gracias por descargar», que enlaza el instalador de files.gpg4win.org) y se
@@ -892,6 +922,28 @@ namespace Actualizador.Updates
         /// descartando las que tienen «beta», «preview»… cerca. <paramref name="url"/>: el grupo
         /// «url» de esa coincidencia, si la expresión lo tiene y es del dominio del fabricante.
         /// </summary>
+        /// <summary>
+        /// 2.0.77: ¿es la app nueva de Epic (0.x, instalada por usuario en %LOCALAPPDATA%\Epic Games\Launcher) y no el launcher anterior
+        /// (1.x, un MSI para todo el equipo)? Pública para las pruebas.
+        /// </summary>
+        public static bool EpicLauncherIsNew(InstalledProgram p)
+        {
+            if (p == null) return false;
+            string v = (p.Version ?? "").Trim();
+            if (!Regex.IsMatch(v, @"^0\.\d{1,4}\.\d{1,4}(?:\.\d+)?$")) return false;
+            string where = ((p.InstallLocation ?? "") + "|" + (p.UninstallString ?? "") + "|" + (p.DisplayIcon ?? "")).Replace('/', '\\');
+            return where.IndexOf(@"\Epic Games\Launcher", StringComparison.OrdinalIgnoreCase) >= 0 || (p.Scope ?? "").StartsWith("Usuario", StringComparison.OrdinalIgnoreCase) ||
+                   (p.RegistryKey ?? "").StartsWith(@"HKCU\", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>2.0.77: la versión mayor («1» de «1.3.210.0», «0» de «0.139.0»); -1 si no empieza con un número.</summary>
+        public static int MajorOf(string version)
+        {
+            var m = Regex.Match((version ?? "").Trim(), @"^v?(\d{1,6})(?:\.|$)", RegexOptions.CultureInvariant);
+            int n;
+            return m.Success && int.TryParse(m.Groups[1].Value, out n) ? n : -1;
+        }
+
         public static string ParsePage(VendorCheck check, string page, out string url)
         {
             url = null;

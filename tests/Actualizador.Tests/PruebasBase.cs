@@ -561,6 +561,8 @@ namespace Actualizador.Tests
             Run("versión 2.0.75", TestVersion2075);
             Run("2.0.76: Microsoft.UI.Xaml para todos los usuarios: también con la API de Windows", TestXamlParaTodos2076);
             Run("versión 2.0.76", TestVersion2076);
+            Run("2.0.77: Epic Games Launcher: la app nueva no se confunde con el launcher anterior", TestEpicNuevo2077);
+            Run("versión 2.0.77", TestVersion2077);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

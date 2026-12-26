@@ -1,5 +1,20 @@
 # Cambios
 
+## 2.0.77
+
+Diagnóstico del usuario (26/12/2026 19:35, con la 2.0.76): **Epic Games Launcher 0.139.0** «falló 3 veces» al actualizarse a la 1.3.210.0.
+El usuario: «en la página oficial está la aplicación nueva». Es eso: la 0.139.0 es la **app nueva** de Epic (rehecha desde cero, que Epic
+ofrece desde el 14/10/2026; se instala por usuario y numera 0.x; la 0.139.0 es del 18/12/2026). La 1.3.210.0 de winget es el
+**launcher anterior**, otro producto. Los dos se registran con el mismo nombre y el mismo editor, y winget no los distingue: ofrece el
+anterior como si fuera más nuevo.
+
+- La app nueva está en el catálogo de fabricantes: se compara con sus notas de versión oficiales (launcher.epicgames.com). Con la
+  última instalada queda «Al día»; si hay una más nueva, se muestra con su página (la app se actualiza sola: baja la versión nueva y
+  la instala cuando la computadora está sin uso).
+- Lo que winget ofrece para ella (el launcher anterior) ya no se ofrece ni se intenta, aunque esta vez no se pueda leer la página
+  oficial («sin verificar», nunca el launcher anterior). Las fallas de antes no la dejan «pendiente».
+- El launcher anterior (1.x, para todo el equipo) sigue con winget como siempre.
+
 ## 2.0.76
 
 Diagnóstico del usuario (26/12/2026 18:46, pc6, con la 2.0.74): **Microsoft.UI.Xaml.2.8 (para todos los usuarios)** 8.2310 → 8.2501
