@@ -458,11 +458,7 @@ namespace Actualizador.Updates
         /// </summary>
         static int InstalledSignatureState(UpdateContext ctx, InstalledProgram p)
         {
-            var dirs = new List<string>();
-            string loc = (p.InstallLocation ?? "").Trim().Trim('"').TrimEnd('\\');
-            if (loc.Length > 0) dirs.Add(loc);
-            string un = DirOfUninstaller(p.UninstallString).TrimEnd('\\');
-            if (un.Length > 0 && !dirs.Exists(delegate(string d) { return d.Equals(un, StringComparison.OrdinalIgnoreCase); })) dirs.Add(un);
+            var dirs = InstalledFolders(p, Native.MsiInstalledFolders);
             int unsigned = 0;
             foreach (string d in dirs)
             {
@@ -482,6 +478,51 @@ namespace Actualizador.Updates
                 catch (Exception ex) { Log.Warn("Firma de lo instalado en " + d + ": " + ex.Message); return -1; }
             }
             return unsigned > 0 ? 0 : -1;
+        }
+
+        /// <summary>
+        /// 2.0.70: dónde buscar los ejecutables de lo instalado, en orden: InstallLocation, la carpeta de DisplayIcon, la del
+        /// desinstalador y, si lo instaló Windows Installer, dónde dejó sus ejecutables (<paramref name="msiFolders"/>). Pedido del usuario
+        /// (diagnóstico del 26/12/2026): Double Commander 1.2.13 no se instalaba nunca: su entrada no trae InstallLocation, el
+        /// desinstalador es MsiExec (carpeta de Windows) y el ícono está en el caché de Windows Installer, así que no se encontraba ningún
+        /// ejecutable para comprobar que lo instalado tampoco tiene firma. Las carpetas de Windows se descartan al revisarlas.
+        /// </summary>
+        public static List<string> InstalledFolders(InstalledProgram p, Func<string, List<string>> msiFolders)
+        {
+            var dirs = new List<string>();
+            if (p == null) return dirs;
+            Action<string> add = delegate(string d)
+            {
+                d = (d ?? "").Trim().Trim('"').TrimEnd('\\');
+                if (d.Length > 0 && !dirs.Exists(delegate(string x) { return x.Equals(d, StringComparison.OrdinalIgnoreCase); })) dirs.Add(d);
+            };
+            add(p.InstallLocation);
+            add(DirOfIcon(p.DisplayIcon));
+            add(DirOfUninstaller(p.UninstallString));
+            string code = ProductCodeOf(p);
+            if (code != null && msiFolders != null)
+            {
+                try { foreach (var d in msiFolders(code) ?? new List<string>()) add(d); }
+                catch (Exception ex) { Log.Quiet("Carpetas de Windows Installer de " + p.Name, ex); }
+            }
+            return dirs;
+        }
+
+        /// <summary>«"C:\Program Files\X\x.exe",0» → «C:\Program Files\X»; "" si no es un .exe.</summary>
+        internal static string DirOfIcon(string icon)
+        {
+            if (string.IsNullOrEmpty(icon)) return "";
+            string s = icon.Trim();
+            int comma = s.LastIndexOf(',');
+            if (comma > 0 && s.Substring(comma + 1).Trim().TrimStart('-').Length > 0)
+            {
+                int n;
+                if (int.TryParse(s.Substring(comma + 1).Trim(), out n)) s = s.Substring(0, comma);
+            }
+            s = s.Trim().Trim('"');
+            if (!s.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return "";
+            int slash = s.LastIndexOfAny(new[] { '\\', '/' });
+            return slash > 0 ? s.Substring(0, slash) : "";
         }
 
         /// <summary>Sólo para las pruebas: en vez de ejecutar el instalador verificado (ejecutable, argumentos).</summary>

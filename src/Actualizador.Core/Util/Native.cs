@@ -323,6 +323,61 @@ namespace Actualizador.Core
         static extern uint MsiCloseHandle(IntPtr hAny);
         [DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
         static extern uint MsiEnumRelatedProductsW(string lpUpgradeCode, uint dwReserved, uint iProductIndex, StringBuilder lpProductBuf);
+        [DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        static extern uint MsiGetProductInfoW(string szProduct, string szProperty, StringBuilder lpValueBuf, ref uint pcchValueBuf);
+        [DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        static extern int MsiGetComponentPathW(string szProduct, string szComponent, StringBuilder lpPathBuf, ref uint pcchBuf);
+
+        /// <summary>
+        /// 2.0.70: las carpetas donde Windows Installer dejó los ejecutables de un producto MSI instalado (de su paquete guardado en
+        /// C:\Windows\Installer: los componentes cuyo archivo clave es un .exe, y dónde quedó cada uno). Sirve cuando la entrada de
+        /// «Aplicaciones» no dice la carpeta (sin InstallLocation; el desinstalador es MsiExec y el ícono, el del caché de Windows
+        /// Installer), como Double Commander. Vacío si no se puede saber.
+        /// </summary>
+        public static List<string> MsiInstalledFolders(string productCode)
+        {
+            var list = new List<string>();
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT || string.IsNullOrEmpty(productCode)) return list;
+            IntPtr db = IntPtr.Zero, view = IntPtr.Zero;
+            try
+            {
+                uint len = 1024;
+                var pkg = new StringBuilder((int)len);
+                if (MsiGetProductInfoW(productCode, "LocalPackage", pkg, ref len) != 0 || pkg.Length == 0) return list;
+                if (MsiOpenDatabaseW(pkg.ToString(), IntPtr.Zero, out db) != 0) return list;   // MSIDBOPEN_READONLY
+                if (MsiDatabaseOpenViewW(db, "SELECT `Component`.`ComponentId`, `File`.`FileName` FROM `Component`, `File` WHERE `Component`.`KeyPath` = `File`.`File`", out view) != 0) return list;
+                if (MsiViewExecute(view, IntPtr.Zero) != 0) return list;
+                int exes = 0;
+                for (int n = 0; n < 5000 && exes < 30; n++)
+                {
+                    IntPtr rec;
+                    if (MsiViewFetch(view, out rec) != 0) break;
+                    try
+                    {
+                        string component = RecordString(rec, 1), file = RecordString(rec, 2);
+                        int bar = file.IndexOf('|');
+                        if (bar >= 0) file = file.Substring(bar + 1);       // «DOUBLE~1.EXE|doublecmd.exe»
+                        if (component.Length == 0 || !file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
+                        exes++;
+                        uint plen = 1024;
+                        var path = new StringBuilder((int)plen);
+                        if (MsiGetComponentPathW(productCode, component, path, ref plen) != 3 || path.Length == 0) continue;   // 3: INSTALLSTATE_LOCAL
+                        string dir = System.IO.Path.GetDirectoryName(path.ToString()) ?? "";
+                        if (dir.Length > 0 && !list.Exists(delegate(string d) { return d.Equals(dir, StringComparison.OrdinalIgnoreCase); })) list.Add(dir);
+                    }
+                    finally { MsiCloseHandle(rec); }
+                }
+            }
+            catch (DllNotFoundException) { }
+            catch (EntryPointNotFoundException) { }
+            catch (ArgumentException) { }
+            finally
+            {
+                if (view != IntPtr.Zero) MsiCloseHandle(view);
+                if (db != IntPtr.Zero) MsiCloseHandle(db);
+            }
+            return list;
+        }
 
         /// <summary>
         /// Propiedades de un paquete .msi (tabla Property, sólo lectura, sin ejecutar nada): ProductName, ProductVersion, Manufacturer,

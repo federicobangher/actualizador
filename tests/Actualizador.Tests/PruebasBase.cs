@@ -537,6 +537,8 @@ namespace Actualizador.Tests
             Run("2.0.69: la revisión programada no repite lo que buscó la actualización automática", TestNoSeRepiteLaRevision2069);
             Run("2.0.69: una sola ventana de Actualizador", TestUnaSolaVentana2069);
             Run("versión 2.0.69", TestVersion2069);
+            Run("2.0.70: la carpeta de lo instalado por Windows Installer (Double Commander)", TestCarpetaDeLoInstaladoPorMsi2070);
+            Run("versión 2.0.70", TestVersion2070);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

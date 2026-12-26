@@ -1,5 +1,19 @@
 # Cambios
 
+## 2.0.70
+
+Diagnóstico del usuario (26/12/2026 10:30): Double Commander 1.2.13 no se instalaba nunca («el instalador no tiene firma digital y no se
+pudo comprobar que lo instalado tampoco la tenga»). Su instalador (.msi de GitHub) no tiene firma, como el programa instalado; para
+aceptarlo, Actualizador comprueba que lo instalado tampoco la tenga, pero no encontraba su carpeta: la entrada de «Aplicaciones» no trae
+InstallLocation, el desinstalador es MsiExec (carpeta de Windows) y el ícono está en el caché de Windows Installer.
+
+- **La carpeta de lo instalado** se busca también en el ícono registrado (DisplayIcon) y, para lo que instaló Windows Installer, en dónde
+  dejó sus ejecutables (del paquete guardado en C:\Windows\Installer). Con eso se encuentra C:\Program Files\Double Commander y se
+  aplica la regla de siempre: SHA-256 igual al que publica GitHub, lo instalado sin firma, y el .msi de la misma familia de producto
+  (UpgradeCode) y exactamente de la versión anunciada. Sirve igual para los instaladores sin firma de las páginas oficiales.
+
+Pruebas nuevas (Pruebas2070.cs).
+
 ## 2.0.69
 
 Pedido del usuario (26/12/2026): «inicié Windows y está ejecutado 2 veces». Los registros de su PC muestran que eran dos cosas distintas: la
