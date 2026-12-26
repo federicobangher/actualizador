@@ -46,6 +46,7 @@ namespace Actualizador.Updates
             providers.Add(new SiteProvider());
             providers.Add(new ExternalProvider());
             providers.Add(new PythonProvider());      // 2.0.72: paquetes de Python (pip)
+            providers.Add(new RetiredProvider());     // 2.0.75: discontinuados por su fabricante (Teams classic): se desinstalan
         }
 
         /// <summary>Sólo para las pruebas: las fuentes con las que se busca (2.0.73: todas tienen que poder instalarse).</summary>
@@ -70,7 +71,7 @@ namespace Actualizador.Updates
         /// <summary>Proveedores de programas: cuando terminan se leen las páginas oficiales, mientras los demás siguen.</summary>
         static bool IsProgramProvider(string id)
         {
-            return id == WingetProvider.ProviderId || id == BrowserProvider.ProviderId || id == VendorProvider.ProviderId;
+            return id == WingetProvider.ProviderId || id == BrowserProvider.ProviderId || id == VendorProvider.ProviderId || id == RetiredProvider.ProviderId;
         }
 
         /// <summary>
@@ -255,6 +256,9 @@ namespace Actualizador.Updates
                         if (ProgramRules.IsSelf(p.Name, p.Publisher, "")) ProgramRules.MarkSelf(c, p.Version, AppInfo.Version);
                         all.Add(c);
                     }
+                // 2.0.75: lo discontinuado (Teams classic) queda en una sola fila, la que lo desinstala.
+                int retired = RetiredProvider.Supersede(all);
+                if (retired > 0) Log.Info("Discontinuados: " + retired + " filas de otras fuentes reemplazadas por la de desinstalar");
                 DeduplicatePrograms(all);
                 // lo que sigue sin verificar se compara con la versión que publica la página oficial del programa; y lo que winget
                 // da «Al día» también, por si su catálogo va atrasado (GOM Player).
@@ -628,6 +632,7 @@ namespace Actualizador.Updates
                 case SiteProvider.ProviderId: return "páginas oficiales";
                 case ExternalProvider.ProviderId: return "Steam y tu carpeta de versiones";
                 case PythonProvider.ProviderId: return "paquetes de Python";
+                case RetiredProvider.ProviderId: return "programas discontinuados";
                 default: return id;
             }
         }
@@ -1131,7 +1136,8 @@ namespace Actualizador.Updates
         public static List<string> InstallOrder(IEnumerable<UpdateCandidate> queue)
         {
             var order = new List<string> { WingetProvider.ProviderId, StoreProvider.ProviderId, BrowserProvider.ProviderId, VendorProvider.ProviderId, SiteProvider.ProviderId,
-                                           ExternalProvider.ProviderId, PythonProvider.ProviderId, CatalogDriverProvider.ProviderId, OemToolsProvider.ProviderId };
+                                           ExternalProvider.ProviderId, PythonProvider.ProviderId, RetiredProvider.ProviderId, CatalogDriverProvider.ProviderId,
+                                           OemToolsProvider.ProviderId };
             if (queue != null)
                 foreach (var c in queue)
                     if (c != null && !string.IsNullOrEmpty(c.ProviderName) && c.ProviderName != WindowsUpdateProvider.ProviderId && !order.Contains(c.ProviderName))

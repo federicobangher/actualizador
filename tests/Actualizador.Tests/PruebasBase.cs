@@ -557,6 +557,8 @@ namespace Actualizador.Tests
             Run("2.0.74: Gpg4win desde su página oficial; GNU Privacy Guard se actualiza con él", TestGpg4win2074);
             Run("2.0.74: Greenshot: fallar por estar abierto no lo deja sin marcar", TestGreenshotAbierto2074);
             Run("versión 2.0.74", TestVersion2074);
+            Run("2.0.75: Teams classic y Teams Machine-Wide Installer: discontinuados, se desinstalan", TestTeamsClasico2075);
+            Run("versión 2.0.75", TestVersion2075);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

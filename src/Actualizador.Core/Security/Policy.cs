@@ -27,7 +27,7 @@ namespace Actualizador.Core.Security
         public const string FileName = "politica.json";
 
         /// <summary>Fuentes que se pueden apagar (los identificadores coinciden con los de los proveedores del motor).</summary>
-        public static readonly string[] SourceIds = { "winget", "navegadores", "fabricante", "github", "sitio", "windowsupdate", "catalogo", "fabricante_equipo", "store", "externo", "python" };
+        public static readonly string[] SourceIds = { "winget", "navegadores", "fabricante", "github", "sitio", "windowsupdate", "catalogo", "fabricante_equipo", "store", "externo", "python", "retirados" };
 
         /// <summary>De dónde salió: «directiva de grupo», «archivo», «directiva de grupo y archivo» o «ninguna».</summary>
         public string Origin = "ninguna";

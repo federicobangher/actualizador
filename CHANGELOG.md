@@ -1,5 +1,21 @@
 # Cambios
 
+## 2.0.75
+
+Pedido del usuario (26/12/2026): «Microsoft Teams classic: Microsoft lo discontinuó y no hay versión nueva. Hay que desinstalarlo junto
+con Teams Machine-Wide Installer; el Teams nuevo ya está instalado. Actualizador lo muestra Al día y está mal».
+
+- **Programas discontinuados** (fuente nueva, «retirados»): un programa que su fabricante discontinuó y que ya no tiene versión nueva
+  aparece en «Para actualizar» con «(desinstalar)», y al actualizar se desinstala en silencio con su propio desinstalador. El de una
+  cuenta corre como esa cuenta y el del equipo como administrador; nunca se ejecuta uno de una carpeta que pueda modificar cualquier
+  usuario. Se marca solo sólo si ya está instalado lo que lo reemplaza; si no, dice qué instalar antes.
+- **Microsoft Teams classic**: Microsoft dejó de darle soporte el 1/7/2024 y desde el 1/7/2025 no funciona. Antes decía «Al día» (winget
+  no tiene otra versión). Ahora aparece para desinstalar, junto con **Teams Machine-Wide Installer** (que lo vuelve a instalar en cada
+  cuenta que inicia sesión), que se desinstala primero. Con el Teams nuevo instalado se marcan solos. Las filas de winget de los dos se
+  reemplazan por éstas; el Teams nuevo, el personal y el complemento de Teams para Outlook no se tocan. Si está instalado en otra
+  cuenta, se explica cómo quitarlo desde ella.
+- Se puede apagar por política (fuente `retirados`).
+
 ## 2.0.74
 
 Pedido del usuario (26/12/2026), con la lista del control de vulnerabilidades de la computadora del cliente («Urgente: Gpg4win
