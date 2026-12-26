@@ -60,6 +60,9 @@ namespace Actualizador.Aviso
             {
                 if (!first) { Log.Info("Revisión programada: ya hay otra en curso."); return 0; }
                 Log.Info("Revisión programada " + AppInfo.Version + " (" + (OsInfo.IsAdministrator() ? "como administrador" : "sin elevar") + ").");
+                // 2.0.69: si la actualización automática ya buscó al iniciar la sesión, no se repite (eran dos íconos y dos avisos).
+                string skip = AutoUpdate.ReviewSkipReason(AutoUpdate.LastStartUtc(), DateTime.UtcNow);
+                if (skip != null) { Log.Info("Revisión programada: no se repite la búsqueda: " + skip + "."); return 0; }
                 // 2.0.60: con la fuente de siempre si no se configuró otra (como la ventana desde la 2.0.32). Antes, sin nada configurado, la
                 // revisión programada nunca avisaba que había una versión nueva de Actualizador.
                 string source = SelfUpdate.EffectiveSource(ReadOption("fuenteVersiones"));
@@ -93,11 +96,17 @@ namespace Actualizador.Aviso
                 string lastSig; DateTime? lastNotified, lastRun; int lastTotal;
                 ReviewOutcome.ReadLast(ReviewOutcome.StatePath, out lastSig, out lastNotified, out lastRun, out lastTotal);
                 bool notify = ReviewOutcome.ShouldNotify(outcome, lastSig, lastNotified);
+                // 2.0.69: si mientras buscaba empezó la actualización automática, avisa ella: no quedan dos íconos.
+                bool autoStarted = AutoUpdate.ReviewSkipReason(AutoUpdate.LastStartUtc(), DateTime.UtcNow) != null;
+                if (autoStarted) { notify = false; Log.Info("Revisión programada: no avisa: mientras buscaba empezó la actualización automática, que avisa ella."); }
                 outcome.Save(ReviewOutcome.StatePath, notify, lastSig, lastNotified);
 
                 SelfUpdate.Result version = null;
-                try { version = SelfUpdate.CheckIfDue(source, AppInfo.Version); }
-                catch (Exception ex) { Log.Warn("Versión nueva: " + ex.Message); }
+                if (!autoStarted)
+                {
+                    try { version = SelfUpdate.CheckIfDue(source, AppInfo.Version); }
+                    catch (Exception ex) { Log.Warn("Versión nueva: " + ex.Message); }
+                }
                 string versionText = SelfUpdate.Message(version);
 
                 if (notify || versionText != null) ShowNotice(notify ? outcome : null, versionText, TimeSpan.FromHours(4));

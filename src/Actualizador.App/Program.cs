@@ -51,6 +51,18 @@ namespace Actualizador.App
                 Application.ThreadException += delegate(object s, System.Threading.ThreadExceptionEventArgs e) { ShowError(e.Exception); };
                 Log.Info(AppInfo.Title + " " + AppInfo.Version + " iniciado en " + Environment.OSVersion + ", .NET " + Environment.Version +
                     ", proceso de " + (Environment.Is64BitProcess ? 64 : 32) + " bits. Argumentos: " + string.Join(" ", args));
+                // 2.0.69: una sola ventana por sesión. Pedido del usuario (26/12/2026): tocó los dos íconos junto al reloj y se abrieron dos
+                // ventanas. Si ya hay una, se la trae al frente y esta no se abre (salvo al reabrirse como administrador: la otra se está cerrando).
+                if (Array.IndexOf(args, ReopenedArgument) < 0)
+                {
+                    IntPtr other = OtherWindow();
+                    if (other != IntPtr.Zero)
+                    {
+                        Log.Info("Ya hay una ventana de Actualizador abierta en esta sesión: se la trae al frente y no se abre otra.");
+                        BringToFront(other);
+                        return 0;
+                    }
+                }
                 if (AppInfo.IsPortable)
                     Log.Info("Versión portable en " + AppInfo.ProgramDirectory + ". Datos: " + AppInfo.DataDirectory + "; de este equipo: " + AppInfo.MachineDataDirectory + ".");
                 if (AppInfo.PortableNote != null) Log.Warn(AppInfo.PortableNote);
@@ -175,11 +187,55 @@ namespace Actualizador.App
         static string lastErrorShown;
         static DateTime lastErrorShownAt;
 
+        /// <summary>2.0.69: lo agrega la ventana al reabrirse como administrador (la anterior todavía está cerrándose).</summary>
+        public const string ReopenedArgument = "--reabierta";
+
+        /// <summary>2.0.69: la ventana principal de otra copia de Actualizador en esta sesión de Windows; IntPtr.Zero si no hay.</summary>
+        static IntPtr OtherWindow()
+        {
+            try
+            {
+                int me, session;
+                using (var self = Process.GetCurrentProcess()) { me = self.Id; session = self.SessionId; }
+                foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Application.ExecutablePath)))
+                {
+                    using (p)
+                    {
+                        try
+                        {
+                            if (p.Id == me || p.SessionId != session) continue;
+                            IntPtr h = p.MainWindowHandle;
+                            if (h != IntPtr.Zero) return h;
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch (Exception ex) { Log.Quiet("Otra ventana de Actualizador", ex); }
+            return IntPtr.Zero;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
+
+        static void BringToFront(IntPtr h)
+        {
+            try
+            {
+                ShowWindowAsync(h, IsIconic(h) ? 9 : 5);    // SW_RESTORE si está minimizada; si no, SW_SHOW
+                SetForegroundWindow(h);
+            }
+            catch (Exception ex) { Log.Quiet("Traer al frente la ventana de Actualizador", ex); }
+        }
+
         /// <summary>Vuelve a abrir el programa con elevación (UAC). false si el usuario la rechazó.</summary>
         public static bool RestartElevated(string arguments)
         {
             try
             {
+                // 2.0.69: con la marca de reabierta, la nueva no se trae al frente la que se está cerrando (una sola ventana por sesión).
+                arguments = string.IsNullOrEmpty(arguments) ? ReopenedArgument : arguments + " " + ReopenedArgument;
                 var psi = new ProcessStartInfo(Application.ExecutablePath, arguments);
                 psi.UseShellExecute = true;
                 psi.Verb = "runas";

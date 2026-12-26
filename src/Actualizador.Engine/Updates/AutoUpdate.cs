@@ -85,6 +85,64 @@ namespace Actualizador.Updates
         /// el usuario reiniciaba, no veía nada, abría la ventana y la actualización automática quedaba sin hacer nada.
         /// </summary>
         public const int LogonDelaySeconds = 60;
+        /// <summary>Una sola actualización automática por sesión.</summary>
+        public const string MutexName = "Local\\Actualizador.Automatica";
+
+        /// <summary>
+        /// 2.0.69: si la actualización automática empezó hace menos que esto, la revisión programada no repite la búsqueda. Pedido del
+        /// usuario (26/12/2026): «inicié Windows y está ejecutado 2 veces»: la revisión diaria de las 7:00, perdida con el equipo apagado,
+        /// corrió al iniciar la sesión, dos minutos después de la automática: dos íconos y dos avisos de lo mismo.
+        /// </summary>
+        public static readonly TimeSpan ReviewSkipWindow = TimeSpan.FromHours(12);
+
+        static string MarkPath { get { return Path.Combine(AppInfo.DataDirectory, "automatica.json"); } }
+
+        /// <summary>2.0.69: anota cuándo empezó (la lee la revisión programada, que corre sin elevar con la misma cuenta).</summary>
+        public static void MarkStarted(DateTime utc)
+        {
+            try
+            {
+                Directory.CreateDirectory(AppInfo.DataDirectory);
+                File.WriteAllText(MarkPath, "{\"inicio\": \"" + utc.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture) + "\"}\r\n");
+            }
+            catch (Exception ex) { Log.Quiet("Actualización automática (anotar el inicio)", ex); }
+        }
+
+        /// <summary>Cuándo empezó la última actualización automática (UTC); null si nunca o no se puede leer.</summary>
+        public static DateTime? LastStartUtc()
+        {
+            try { return File.Exists(MarkPath) ? ParseMark(File.ReadAllText(MarkPath)) : null; }
+            catch (Exception ex) { Log.Quiet("Actualización automática (leer el inicio)", ex); return null; }
+        }
+
+        public static DateTime? ParseMark(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return null;
+            var m = Regex.Match(text, "\"inicio\"\\s*:\\s*\"([^\"]+)\"", RegexOptions.CultureInvariant);
+            DateTime d;
+            if (!m.Success || !DateTime.TryParse(m.Groups[1].Value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out d)) return null;
+            return d.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(d, DateTimeKind.Utc) : d.ToUniversalTime();
+        }
+
+        static void ClearMark()
+        {
+            try { if (File.Exists(MarkPath)) File.Delete(MarkPath); } catch (Exception ex) { Log.Quiet("Actualización automática (borrar el inicio)", ex); }
+        }
+
+        /// <summary>
+        /// 2.0.69: ¿la revisión programada se saltea? Sí, si la actualización automática empezó en las últimas 12 horas: ya buscó (o está
+        /// buscando), instaló lo suyo y recuerda lo demás. null: la revisión sigue.
+        /// </summary>
+        public static string ReviewSkipReason(DateTime? lastStartUtc, DateTime nowUtc)
+        {
+            if (lastStartUtc == null) return null;
+            TimeSpan age = nowUtc - lastStartUtc.Value;
+            if (age < TimeSpan.FromMinutes(-5) || age > ReviewSkipWindow) return null;   // reloj cambiado o hace mucho
+            int minutes = Math.Max(0, (int)age.TotalMinutes);
+            return "la actualización automática empezó " + (minutes < 1 ? "recién" : "hace " + Fmt.Plural(minutes, "minuto", "minutos")) +
+                   " (busca, instala lo suyo y recuerda lo demás)";
+        }
+
         /// <summary>2.0.67: con la ventana abierta se espera a que se cierre (no se instala a la par); como mucho esto.</summary>
         public static readonly TimeSpan MaxWaitForWindow = TimeSpan.FromHours(10);
         const int TASK_CREATE_OR_UPDATE = 6, TASK_LOGON_INTERACTIVE_TOKEN = 3;
@@ -529,6 +587,7 @@ namespace Actualizador.Updates
             try
             {
                 Com.Call(Folder(), "DeleteTask", CurrentTaskName, 0);
+                ClearMark();    // 2.0.69: desactivada, la revisión programada ya no se saltea por ella
                 Log.Info("Actualización automática al iniciar Windows: desactivada.");
                 return null;
             }

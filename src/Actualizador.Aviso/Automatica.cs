@@ -22,7 +22,7 @@ namespace Actualizador.Aviso
         static int RunAutomatic()
         {
             bool first;
-            using (var mutex = new Mutex(true, "Local\\Actualizador.Automatica", out first))
+            using (var mutex = new Mutex(true, AutoUpdate.MutexName, out first))
             {
                 if (!first) { Log.Info("Actualización automática: ya hay otra en curso."); return 0; }
                 var settings = AutoUpdateSettings.From(ReadOption);
@@ -125,6 +125,7 @@ namespace Actualizador.Aviso
                     bool openAtStart = WindowOpen();
                     AutoUpdate.StartNotice(settings, openAtStart, out title, out text);
                     Notify(title, text);
+                    AutoUpdate.MarkStarted(DateTime.UtcNow);     // 2.0.69: la revisión programada no repite la búsqueda
                     WaitForNetwork();
                     DateTime giveUp = DateTime.UtcNow + AutoUpdate.MaxWaitForWindow;
                     bool waitNoticeShown = openAtStart;

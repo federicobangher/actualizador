@@ -1,5 +1,20 @@
 # Cambios
 
+## 2.0.69
+
+Pedido del usuario (26/12/2026): «inicié Windows y está ejecutado 2 veces». Los registros de su PC muestran que eran dos cosas distintas: la
+actualización automática (al iniciar la sesión, 09:54) y la revisión programada diaria de las 7:00, que con el equipo apagado a esa hora
+Windows corrió apenas pudo (09:56). Las dos buscaron, las dos dejaron su ícono junto al reloj y su aviso, y al tocar los dos íconos se
+abrieron dos ventanas de Actualizador.
+
+- **La revisión programada no repite lo que ya buscó la actualización automática**: si esta empezó en las últimas 12 horas, la revisión
+  no busca ni avisa (queda anotado en el registro). Si la automática empieza mientras la revisión busca, la revisión no avisa: avisa la
+  automática. Con la automática desactivada, la revisión sigue como siempre; si el equipo queda prendido varios días, también.
+- **Una sola ventana de Actualizador por sesión**: si ya hay una abierta (por ejemplo, al tocar un segundo ícono o un aviso), se la trae al
+  frente y no se abre otra.
+
+Pruebas nuevas (Pruebas2069.cs).
+
 ## 2.0.68
 
 Pedidos del usuario (25/12/2026): «7-Zip no hace falta, que diga Microsoft Office todas las versiones y que también lo actualice» y «en
