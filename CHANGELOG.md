@@ -1,5 +1,19 @@
 # Cambios
 
+## 2.0.76
+
+Diagnóstico del usuario (26/12/2026 18:46, pc6, con la 2.0.74): **Microsoft.UI.Xaml.2.8 (para todos los usuarios)** 8.2310 → 8.2501
+fallaba siempre. Es la copia que ve winget como servicio (la misma que informa Vigía). winget como servicio no pudo extraer su paquete
+(«No se pudo extraer el archivo comprimido del instalador»: viene en un .nupkg, y Microsoft no soporta winget en la cuenta del sistema),
+y el aprovisionamiento directo con Add-AppxProvisionedPackage respondió «No se ha encontrado el elemento».
+
+- Ahora, si Windows rechaza ese aprovisionamiento y el paquete es de Microsoft, se intenta como lo hace winget para todo el equipo:
+  Windows prepara el paquete oficial ya verificado (SHA-256 del catálogo de winget; Windows exige además la firma de Microsoft) y lo
+  aprovisiona para todas las cuentas, con la misma API de Windows que Actualizador ya usa para Outlook.
+- Si igual falla, la fila dice lo que respondió cada camino y que es un componente que usan las apps de Microsoft Store, no un
+  programa: las apps siguen funcionando con la versión que tienen. Como cualquier falla, después de dos intentos no se marca sola.
+- Las pruebas cubren el guion y los tres caminos; en Windows real no se pudo probar desde acá.
+
 ## 2.0.75
 
 Pedido del usuario (26/12/2026): «Microsoft Teams classic: Microsoft lo discontinuó y no hay versión nueva. Hay que desinstalarlo junto

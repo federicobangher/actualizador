@@ -381,7 +381,8 @@ namespace Actualizador.Updates
                         return;
                     }
                 }
-                InstallerSupport.Fail(c, "No se pudo actualizar para todos los usuarios: " + wingetWhy + "; al aprovisionarlo directamente, Windows respondió: " + Fmt.Truncate(error, 300));
+                InstallerSupport.Fail(c, "No se pudo actualizar para todos los usuarios: " + wingetWhy + "; al aprovisionarlo directamente, Windows respondió: " + Fmt.Truncate(error, 300) +
+                                         (IsAppFramework(w.Id) ? ". " + FrameworkNote : ""));
                 MachineMemory.Put(MachineMemory.MachineFailureKey(w.Id, c.AvailableVersion, w.SystemContext), wingetWhy + "; Windows respondió: " + Fmt.Truncate(error, 200));
                 return;
             }
@@ -476,6 +477,120 @@ namespace Actualizador.Updates
         {
             return "$newer=-2147009274;try{Add-AppxProvisionedPackage -Online -PackagePath " + WingetSetup.PsQuote(package) +
                    " -SkipLicense -ErrorAction Stop|Out-Null;'PROV-OK'}catch{if($_.Exception.HResult -eq $newer){'PROV-OK'}else{'PROV-ERR: '+$_.Exception.Message}}";
+        }
+
+        /// <summary>Sólo para las pruebas: reemplaza los guiones de PowerShell del aprovisionamiento directo (guion → resultado).</summary>
+        internal static Func<string, ProcResult> PowerShellForTests;
+
+        static ProcResult RunPowerShell(string script, int timeoutMs)
+        {
+            return PowerShellForTests != null ? PowerShellForTests(script) : ProcessRunner.PowerShell(script, timeoutMs);
+        }
+
+        /// <summary>
+        /// Aprovisiona el paquete oficial ya descargado y verificado: primero con Add-AppxProvisionedPackage y, si Windows lo rechaza y es de
+        /// Microsoft, preparándolo y aprovisionándolo con la API de Windows (2.0.76). Interna para las pruebas.
+        /// </summary>
+        internal static ProcResult ProvisionFile(UpdateContext ctx, UpdateCandidate c, string version, string package)
+        {
+            ctx.Report("Aprovisionando " + c.Name + " " + version + " para todos los usuarios…");
+            var r = RunPowerShell(ProvisionScript(package), 15 * 60 * 1000);
+            Log.Info(c.Name + ": aprovisionamiento directo: " + r.Describe() + " — " + Fmt.Truncate((r.Out ?? "").Replace("\r", " ").Replace("\n", " | "), 500));
+            string firstError = null;
+            if (r.Started && !r.TimedOut && !WingetSetup.ScriptSucceeded(r.Out, out firstError))
+            {
+                // 2.0.76 (diagnóstico del usuario, 26/12/2026 18:46, pc6): Microsoft.UI.Xaml.2.8 8.2310 → 8.2501. winget como servicio no
+                // pudo extraer su paquete (.nupkg: winget no está soportado en la cuenta SYSTEM y su extracción falla ahí) y
+                // Add-AppxProvisionedPackage respondió «No se ha encontrado el elemento». Se intenta como lo hace winget para todo el
+                // equipo: Windows prepara el paquete verificado (StagePackageAsync) y lo aprovisiona para todas las cuentas
+                // (ProvisionPackageForAllUsersAsync), la misma API que ya se usa para Outlook (ProvisionFromInstalledScript).
+                string family = MicrosoftFamilyName(package);
+                if (family != null)
+                {
+                    ctx.Report("Aprovisionando " + c.Name + " " + version + " con la API de Windows…");
+                    var r2 = RunPowerShell(StageAndProvisionScript(package, family), 15 * 60 * 1000);
+                    Log.Info(c.Name + ": preparado y aprovisionado con la API de Windows (" + family + "): " + r2.Describe() + " — " +
+                             Fmt.Truncate((r2.Out ?? "").Replace("\r", " ").Replace("\n", " | "), 500));
+                    string secondError = null;
+                    if (r2.Started && !r2.TimedOut && WingetSetup.ScriptSucceeded(r2.Out, out secondError)) return r2;
+                    if (r2.Started && !r2.TimedOut && !string.IsNullOrEmpty(secondError))
+                    {
+                        // Las dos respuestas, para que la fila diga lo que pasó con cada camino.
+                        r.Out = "PROV-ERR: " + (firstError ?? "sin detalle") + "; preparándolo y aprovisionándolo con la API de Windows: " + secondError;
+                    }
+                }
+                else Log.Info(c.Name + ": el paquete no es de Microsoft o no se pudo leer su identidad: no se intenta con la API de Windows");
+            }
+            return r;
+        }
+
+        /// <summary>
+        /// 2.0.76: el nombre de familia («Microsoft.UI.Xaml.2.8_8wekyb3d8bbwe») de un .appx/.msix de Microsoft, de su AppxManifest.xml; null si
+        /// no es un paquete suelto, no se puede leer o no lo publica Microsoft (sólo para Microsoft se sabe el código de editor «8wekyb3d8bbwe»).
+        /// Pública para las pruebas.
+        /// </summary>
+        public static string MicrosoftFamilyName(string package)
+        {
+            try
+            {
+                using (var zip = ZipFile.OpenRead(package))
+                {
+                    var entry = zip.GetEntry("AppxManifest.xml");
+                    if (entry == null || entry.Length > 1024 * 1024) return null;
+                    var settings = new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null };
+                    using (var s = entry.Open())
+                    using (var x = System.Xml.XmlReader.Create(s, settings))
+                    {
+                        while (x.Read())
+                        {
+                            if (x.NodeType != System.Xml.XmlNodeType.Element || x.LocalName != "Identity") continue;
+                            string name = x.GetAttribute("Name") ?? "", publisher = x.GetAttribute("Publisher") ?? "";
+                            if (!System.Text.RegularExpressions.Regex.IsMatch(name, @"^[A-Za-z0-9][A-Za-z0-9.\-]{2,49}$")) return null;
+                            return publisher == MicrosoftPublisher ? name + "_8wekyb3d8bbwe" : null;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) { Log.Quiet("Identidad del paquete " + package, ex); }
+            return null;
+        }
+
+        /// <summary>2.0.76: ¿es un componente que usan las apps de la Store (no un programa)?</summary>
+        public static bool IsAppFramework(string id)
+        {
+            string s = (id ?? "").Trim();
+            foreach (string p in new[] { "Microsoft.UI.Xaml.", "Microsoft.VCLibs.", "Microsoft.NET.Native.", "Microsoft.WindowsAppRuntime.", "Microsoft.WinAppRuntime." })
+                if (s.StartsWith(p, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        public const string FrameworkNote = "Es un componente de Windows que usan las apps de Microsoft Store, no un programa: las apps siguen funcionando con la versión " +
+                                            "que tienen, y la Store trae la nueva cuando una app la necesita";
+
+        /// <summary>El editor de los paquetes de Microsoft (su código de editor es «8wekyb3d8bbwe»).</summary>
+        public const string MicrosoftPublisher = "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US";
+
+        /// <summary>
+        /// 2.0.76: el guion que prepara el paquete (Windows exige su firma) y lo aprovisiona para todas las cuentas, como winget para todo el
+        /// equipo. «PROV-OK» si quedó; «PROV-ERR: …» con el error de Windows (y su código). Público para las pruebas.
+        /// </summary>
+        public static string StageAndProvisionScript(string package, string family)
+        {
+            if (!System.Text.RegularExpressions.Regex.IsMatch(family ?? "", @"^[A-Za-z0-9][A-Za-z0-9.\-]{2,49}_[a-z0-9]{13}$")) throw new ArgumentException("familia no válida: " + family);
+            var sb = new StringBuilder();
+            sb.Append("$ErrorActionPreference='Stop';try{");
+            sb.Append("Add-Type -AssemblyName System.Runtime.WindowsRuntime;");
+            sb.Append("$null=[Windows.Management.Deployment.PackageManager,Windows.Management.Deployment,ContentType=WindowsRuntime];");
+            sb.Append("$pm=New-Object Windows.Management.Deployment.PackageManager;");
+            sb.Append("$m=[System.WindowsRuntimeSystemExtensions].GetMethods()|Where-Object{$_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Count -eq 1 -and ");
+            sb.Append("$_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperationWithProgress`2'}|Select-Object -First 1;");
+            sb.Append("$g=$m.MakeGenericMethod([Windows.Management.Deployment.DeploymentResult],[Windows.Management.Deployment.DeploymentProgress]);");
+            sb.Append("function W($op,$what){$t=$g.Invoke($null,@($op));if(-not $t.Wait(600000)){throw ('Windows no terminó de '+$what+' a tiempo')};$r=$t.Result;");
+            sb.Append("if($r.ExtendedErrorCode -and $r.ExtendedErrorCode.HResult -ne 0){throw ($what+': '+$r.ErrorText+' (0x'+('{0:X8}' -f $r.ExtendedErrorCode.HResult)+')')}};");
+            sb.Append("W ($pm.StagePackageAsync([Uri]((Resolve-Path -LiteralPath ").Append(WingetSetup.PsQuote(package)).Append(").ProviderPath),$null)) 'prepararlo';");
+            sb.Append("W ($pm.ProvisionPackageForAllUsersAsync(").Append(WingetSetup.PsQuote(family)).Append(")) 'aprovisionarlo';");
+            sb.Append("'PROV-OK'}catch{'PROV-ERR: '+$_.Exception.Message}");
+            return sb.ToString();
         }
 
         /// <summary>El instalador del manifiesto que sirve para aprovisionar en esta arquitectura (MSIX/APPX, suelto o dentro de un .zip), o null.</summary>
@@ -608,10 +723,7 @@ namespace Actualizador.Updates
                     }
                     package = target;
                 }
-                ctx.Report("Aprovisionando " + c.Name + " " + m.Version + " para todos los usuarios…");
-                var r = ProcessRunner.PowerShell(ProvisionScript(package), 15 * 60 * 1000);
-                Log.Info(c.Name + ": aprovisionamiento directo: " + r.Describe() + " — " + Fmt.Truncate((r.Out ?? "").Replace("\r", " ").Replace("\n", " | "), 500));
-                return r;
+                return ProvisionFile(ctx, c, m.Version, package);
             }
             catch (OperationCanceledByUserException) { throw; }
             catch (Exception ex) { why = "no se pudo descargar el paquete oficial (" + Http.Describe(ex) + ")"; return null; }

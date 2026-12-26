@@ -559,6 +559,8 @@ namespace Actualizador.Tests
             Run("versión 2.0.74", TestVersion2074);
             Run("2.0.75: Teams classic y Teams Machine-Wide Installer: discontinuados, se desinstalan", TestTeamsClasico2075);
             Run("versión 2.0.75", TestVersion2075);
+            Run("2.0.76: Microsoft.UI.Xaml para todos los usuarios: también con la API de Windows", TestXamlParaTodos2076);
+            Run("versión 2.0.76", TestVersion2076);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;
