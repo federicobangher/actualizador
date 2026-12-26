@@ -90,6 +90,11 @@ namespace Actualizador.Core
         /// </summary>
         public bool ManualOnly;
         /// <summary>
+        /// 2.0.74: no se instala desde acá a propósito (es de otra cuenta, o se actualiza con otro programa: GnuPG con Gpg4win). No pasa a
+        /// «abrir su página de descarga» (UpdateManager.MakeManualActionable).
+        /// </summary>
+        public bool NotFromHere;
+        /// <summary>
         /// Elección explícita del usuario en la interfaz. Nunca se marca sola: los proveedores
         /// sólo fijan <see cref="Recommended"/>, así no se instala nada que el usuario no haya visto marcado.
         /// </summary>

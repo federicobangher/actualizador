@@ -344,6 +344,7 @@ namespace Actualizador.Updates
             c.Status = UpdateStatus.Disponible;
             c.Installable = false;
             c.Recommended = false;
+            c.NotFromHere = true;
             c.InfoUrl = "https://pypi.org/project/" + Uri.EscapeDataString(p.Name) + "/";
             string how = "\"" + py.Exe + "\" -m pip install --upgrade \"" + p.Name + "\"";
             if (py.Project != null)

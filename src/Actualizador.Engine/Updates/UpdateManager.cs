@@ -302,7 +302,7 @@ namespace Actualizador.Updates
                 // su programa (Mozilla Maintenance Service con Firefox).
                 try
                 {
-                    var lc = ListCleanup.Apply(all);
+                    var lc = ListCleanup.Apply(all, ctx.Programs);
                     if (lc.Duplicates + lc.StoreApps + lc.Companions > 0)
                         Log.Info("Lista: " + lc.Duplicates + " repetidas, " + lc.StoreApps + " apps de la Store también como programa, " + lc.Companions + " componentes con su programa");
                 }
@@ -470,6 +470,9 @@ namespace Actualizador.Updates
             foreach (var c in all)
             {
                 if (c == null || c.Kind != UpdateKind.Programa || c.Status != UpdateStatus.Disponible || c.Installable) continue;
+                // 2.0.74: ni lo que a propósito no se instala desde acá (paquetes de Python de otra cuenta, GnuPG con Gpg4win), ni un paquete
+                // de Python (su página de PyPI no es un instalador).
+                if (c.NotFromHere || c.ProviderName == PythonProvider.ProviderId) continue;
                 string url = Fmt.WebUrl(c.InfoUrl);
                 Uri u;
                 if (url == null || !Uri.TryCreate(url, UriKind.Absolute, out u) || !SiteVersions.IsPublicPage(u)) continue;

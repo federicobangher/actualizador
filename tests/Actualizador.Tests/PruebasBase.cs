@@ -554,6 +554,9 @@ namespace Actualizador.Tests
             Run("2.0.73: un servidor que tarda y corta no demora cada búsqueda", TestServidorQueCorta2073);
             Run("2.0.73: lo que falla siempre igual no se repite solo", TestFallasQueSeRepiten2073);
             Run("versión 2.0.73", TestVersion2073);
+            Run("2.0.74: Gpg4win desde su página oficial; GNU Privacy Guard se actualiza con él", TestGpg4win2074);
+            Run("2.0.74: Greenshot: fallar por estar abierto no lo deja sin marcar", TestGreenshotAbierto2074);
+            Run("versión 2.0.74", TestVersion2074);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

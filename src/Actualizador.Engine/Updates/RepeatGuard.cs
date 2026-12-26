@@ -25,6 +25,15 @@ namespace Actualizador.Updates
         public const int FailuresToUnmark = 2;
 
         /// <summary>
+        /// 2.0.74: ¿falló porque el programa estaba abierto mientras se instalaba? (RunningPrograms.OpenHint y el «no cambió nada» de winget).
+        /// Pública para las pruebas.
+        /// </summary>
+        public static bool WasOpen(string result)
+        {
+            return (result ?? "").IndexOf("Estaba abierto mientras se instalaba (", StringComparison.Ordinal) >= 0;
+        }
+
+        /// <summary>
         /// 2.0.73: ¿la falla se repite igual cada vez, sin importar el momento? winget no actualiza ese paquete (el fabricante pide su propio
         /// método), no publica la versión para la arquitectura instalada, el programa no es compatible con este Windows, lo bloquea una
         /// directiva, o el manifiesto no trae con qué instalarlo. Pública para las pruebas.
@@ -93,12 +102,15 @@ namespace Actualizador.Updates
                 List<HistoryEntry> l;
                 if (!byName.TryGetValue(c.Name.Trim(), out l)) continue;
                 string kind = UpdateCandidate.KindText(c.Kind);
-                HistoryEntry lastOk = null, lastFail = null, lastApp = null;
+                HistoryEntry lastOk = null, lastFail = null, lastApp = null, lastOpen = null;
                 int ok = 0, failed = 0;
                 foreach (var e in l)
                 {
                     if (e.Kind != kind || !SameOffer(e.Offered, c.AvailableVersion)) continue;
                     if (e.Succeeded) { ok++; if (lastOk == null || e.When >= lastOk.When) lastOk = e; }
+                    // 2.0.74: falló porque el programa estaba abierto (Greenshot en el área de notificación): no es una falla del programa ni
+                    // de su instalador, y se arregla cerrándolo. No cuenta para «no se marca sola».
+                    else if (e.Failed && WasOpen(e.Result)) { if (lastOpen == null || e.When >= lastOpen.When) lastOpen = e; }
                     else if (e.Failed) { failed++; if (lastFail == null || e.When >= lastFail.When) lastFail = e; }
                     else if (IsAppRestartPending(e) && (lastApp == null || e.When >= lastApp.When)) lastApp = e;
                 }
@@ -148,7 +160,16 @@ namespace Actualizador.Updates
                     }
                     continue;
                 }
-                if (lastFail == null) continue;
+                if (lastFail == null || (lastOpen != null && lastOpen.When > lastFail.When && failed < FailuresToUnmark))
+                {
+                    if (lastOpen != null && (lastOk == null || lastOpen.When >= lastOk.When))
+                    {
+                        c.Detail = "La vez anterior (el " + Fmt.Date(lastOpen.When) + ") no se pudo instalar porque " + c.Name + " estaba abierto. Se vuelve a intentar: dejá " +
+                                   "marcada «Cerrar los programas y apps abiertos» (viene marcada) y se cierra justo antes de instalarlo. " + (c.Detail ?? "");
+                        o.FailedOnce++;
+                    }
+                    continue;
+                }
                 string why = Fmt.Truncate((lastFail.Result ?? "").Trim(), 220);
                 // 2.0.73: una falla que no depende del momento no se repite sola ni una vez más (Android Studio: winget no lo actualiza; se
                 // volvía a bajar 1,4 GB para fallar igual).

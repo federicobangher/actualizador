@@ -547,6 +547,35 @@ namespace Actualizador.Updates
             samsungUsb.HowToUpdate = "Bajá el instalador de la página de Samsung para desarrolladores e instalalo (reemplaza al anterior).";
             list.Add(samsungUsb);
 
+            // Gpg4win (2.0.74, pedido del usuario, 26/12/2026, la computadora del cliente: «Urgente: actualizar Gpg4win (3.1.15)»): no se
+            // encontraba porque winget lo publica como GnuPG.Gpg4win y el programa se registra con el editor «The Gpg4win Project». Se
+            // compara con su página oficial (gpg4win.org, la de «gracias por descargar», que enlaza el instalador de files.gpg4win.org) y se
+            // instala ese instalador sólo si tiene la firma digital de g10 Code GmbH (la que el propio Gpg4win dice verificar). Desde la
+            // 5.0 es sólo para Windows de 64 bits, y su instalador reemplaza también la de 32 bits (mira los dos registros). Trae GnuPG:
+            // la fila «GNU Privacy Guard» que instala Gpg4win se actualiza con él (VendorProvider.PartOfGpg4win).
+            var gpg4win = new VendorCheck();
+            gpg4win.Id = "gpg4win";
+            gpg4win.Vendor = "The Gpg4win Project (gpg4win.org)";
+            gpg4win.Product = "Gpg4win";
+            gpg4win.Name = new Regex(@"^Gpg4win(?: \(\d{1,3}(?:\.\d{1,4}){1,3}\))?$", RX);
+            gpg4win.Url = "https://www.gpg4win.org/thanks-for-download.html";
+            gpg4win.InfoUrl = "https://www.gpg4win.org/get-gpg4win.html";
+            gpg4win.Domain = "gpg4win.org";
+            gpg4win.Feed = VendorFeed.PageRegex;
+            gpg4win.Version = new Regex(@"(?<url>https://files\.gpg4win\.org/gpg4win-(?<v>\d{1,2}\.\d{1,3}\.\d{1,3})\.exe)(?![\w.])", RX);
+            gpg4win.Install = VendorInstall.SignedInstaller;
+            gpg4win.SilentArgs = "/S";
+            // Kleopatra y los procesos de GnuPG (gpg-agent y compañía se vuelven a abrir solos cuando hacen falta).
+            gpg4win.Processes = new[] { "kleopatra", "gpg-agent", "dirmngr", "keyboxd", "gpgme-w32spawn", "scdaemon" };
+            gpg4win.Signers = new[] { "g10 Code GmbH" };
+            gpg4win.NameHasVersion = true;
+            // Si el instalador de 64 bits dejara la de 32 bits al lado (el fabricante dice que la reemplaza), se desinstala la vieja con su
+            // propio desinstalador (VendorProvider.RemoveOldSideBySide): las claves y la configuración están en el perfil y no se tocan.
+            gpg4win.SideBySide = true;
+            gpg4win.HowToUpdate = "Bajá el instalador de gpg4win.org e instalalo encima: conserva las claves y la configuración.";
+            gpg4win.Note = "Trae GnuPG: «GNU Privacy Guard» se actualiza con Gpg4win. Desde la 5.0 es sólo para Windows de 64 bits y reemplaza la de 32 bits.";
+            list.Add(gpg4win);
+
             // LaunchBox / Big Box: el registro de cambios oficial («Version 14.1 - Released October 29, 2026»). Big Box es la
             // interfaz de pantalla completa de LaunchBox y lleva el mismo número de versión. El instalador se pide con un formulario.
             var launchbox = new VendorCheck();

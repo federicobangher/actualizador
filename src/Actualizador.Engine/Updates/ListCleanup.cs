@@ -18,14 +18,70 @@ namespace Actualizador.Updates
         /// <summary>Qué hizo (para el registro y las pruebas).</summary>
         public sealed class Outcome { public int Duplicates, StoreApps, Companions; }
 
-        public static Outcome Apply(List<UpdateCandidate> all)
+        public static Outcome Apply(List<UpdateCandidate> all) { return Apply(all, null); }
+
+        public static Outcome Apply(List<UpdateCandidate> all, List<InstalledProgram> programs)
         {
             var o = new Outcome();
             if (all == null || all.Count == 0) return o;
             o.Duplicates = DropVerifiedDuplicates(all);
             o.StoreApps = DropStoreAppsListedAsPrograms(all);
-            o.Companions = FollowParents(all);
+            o.Companions = FollowParents(all) + WithGpg4win(all, programs);
             return o;
+        }
+
+        static readonly Regex GnuPGName = new Regex(@"^(?:GNU Privacy Guard|GnuPG)(?:\s+\(?\d{1,3}(?:\.\d{1,4}){1,3}\)?)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        static readonly Regex Gpg4winName = new Regex(@"^Gpg4win(?:\s+\(\d{1,3}(?:\.\d{1,4}){1,3}\))?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// 2.0.74 (pedido del usuario, 26/12/2026, la computadora del cliente: «Urgente: GNU Privacy Guard», que fallaba sola): Gpg4win instala
+        /// GnuPG y lo registra aparte («GNU Privacy Guard» 2.2.27, la que trae Gpg4win 3.1.15). Se actualiza actualizando Gpg4win; por su
+        /// cuenta winget no tiene la versión nueva para 32 bits, y la de 64 bits encima dejaría otra copia. Con Gpg4win instalado en la
+        /// misma carpeta de programas (o sin carpeta conocida), la fila de GnuPG dice eso y no se instala sola. Si quedó en otra carpeta, es
+        /// otra instalación y no se toca.
+        /// </summary>
+        public static int WithGpg4win(List<UpdateCandidate> all, List<InstalledProgram> programs)
+        {
+            int n = 0;
+            var gpg4win = all.Find(delegate(UpdateCandidate p) { return p != null && p.Kind == UpdateKind.Programa && Gpg4winName.IsMatch((p.Name ?? "").Trim()); });
+            if (gpg4win == null) return 0;
+            string gpg4winRoot = ProgramsRoot(programs, gpg4win.Name, gpg4win.InstalledVersion);
+            foreach (var c in all)
+            {
+                if (c == null || c == gpg4win || c.Kind != UpdateKind.Programa || !GnuPGName.IsMatch((c.Name ?? "").Trim())) continue;
+                if (c.Status != UpdateStatus.Disponible && c.Status != UpdateStatus.NoVerificable && c.Status != UpdateStatus.Fallida) continue;
+                string root = ProgramsRoot(programs, c.Name, c.InstalledVersion);
+                if (root.Length > 0 && gpg4winRoot.Length > 0 && !root.Equals(gpg4winRoot, StringComparison.OrdinalIgnoreCase)) continue;
+                string g = gpg4win.Name.Trim();
+                bool pending = gpg4win.Status == UpdateStatus.Disponible || gpg4win.Status == UpdateStatus.Pendiente || gpg4win.Status == UpdateStatus.Fallida;
+                c.Installable = false;
+                c.Recommended = false;
+                c.ManualOnly = false;
+                c.NotFromHere = true;
+                if (c.Status == UpdateStatus.Fallida) c.Status = UpdateStatus.Disponible;
+                c.Detail = "Lo instaló " + g + " y se actualiza con él: " +
+                           (pending ? g + " tiene una actualización en «Disponibles»" + (string.IsNullOrEmpty(gpg4win.AvailableVersion) ? "" : " (" + gpg4win.AvailableVersion + ")") +
+                                      " que trae la GnuPG nueva: actualizá Gpg4win."
+                                    : "cuando Gpg4win publica una versión nueva, trae la GnuPG nueva.") +
+                           " Por separado no se instala desde acá: winget no tiene la versión nueva para 32 bits y la de 64 bits encima dejaría otra copia.";
+                n++;
+            }
+            return n;
+        }
+
+        /// <summary>La carpeta de programas donde está instalado («C:\Program Files (x86)»), o "" si no se sabe.</summary>
+        static string ProgramsRoot(List<InstalledProgram> programs, string name, string version)
+        {
+            if (programs == null) return "";
+            foreach (var p in programs)
+            {
+                if (p == null || !string.Equals((p.Name ?? "").Trim(), (name ?? "").Trim(), StringComparison.OrdinalIgnoreCase)) continue;
+                if (!string.IsNullOrEmpty(version) && !SameVersion(p.Version, version)) continue;
+                string dir = VendorProvider.InstallDirOf(p).Replace('/', '\\').TrimEnd('\\');
+                int cut = dir.LastIndexOf('\\');
+                return cut > 0 ? dir.Substring(0, cut) : "";
+            }
+            return "";
         }
 
         static bool Unverified(UpdateCandidate c)

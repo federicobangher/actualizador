@@ -1,5 +1,26 @@
 # Cambios
 
+## 2.0.74
+
+Pedido del usuario (26/12/2026), con la lista del control de vulnerabilidades de la computadora del cliente («Urgente: Gpg4win
+(3.1.15), GNU Privacy Guard; Importante: Greenshot… esas no actualizan»):
+
+- **Gpg4win**: no se encontraba («No figura en winget ni está en el catálogo»). Winget lo publica como GnuPG.Gpg4win y el programa se
+  registra con el editor «The Gpg4win Project», así que no se lo reconocía. Ahora está en el catálogo de fabricantes: se compara con su
+  página oficial (gpg4win.org, hoy la 5.1.2) y se instala el instalador que enlaza esa página (files.gpg4win.org) sólo si tiene la firma
+  digital de g10 Code GmbH, la que el propio Gpg4win indica verificar. Desde la 5.0 Gpg4win es sólo de 64 bits y su instalador reemplaza
+  la de 32 bits; si igual quedara la vieja al lado, se desinstala con su propio desinstalador (las claves y la configuración están en el
+  perfil del usuario y no se tocan).
+- **GNU Privacy Guard**: la que instaló Gpg4win (la 2.2.27 es la que trae Gpg4win 3.1.15) fallaba por su cuenta, porque winget no tiene la
+  versión nueva para 32 bits. Ahora dice que se actualiza con Gpg4win y no se intenta sola. Una GnuPG instalada en otra carpeta, o sin
+  Gpg4win, sigue como antes.
+- **Greenshot** (y cualquier programa que falló porque estaba abierto): después de dos intentos quedaba «Falló 2 veces… no se marca
+  sola», aunque el instalador no tenía la culpa: Greenshot estaba abierto en el área de notificación. Una falla por estar abierto ya no
+  cuenta para eso: se vuelve a marcar y dice que se cierra antes de instalar con «Cerrar los programas y apps abiertos» (que viene
+  marcada). Dos fallas de verdad siguen sin marcarse solas.
+- Corrección de la 2.0.73: los paquetes de Python que no se instalan desde acá (otra cuenta, o bloqueados por otro paquete) pasaban a
+  «se abre su página de descarga» (la de PyPI). Ya no.
+
 ## 2.0.73
 
 Auditoría y relevamiento completo pedido por el usuario (26/12/2026), con el diagnóstico de las 15:15 de su equipo con la 2.0.72
