@@ -100,6 +100,7 @@ namespace Actualizador.App
             ctx.Options.SourcesCatalogUrl = settings.SourcesCatalogUrl ?? "";
             ctx.Options.IncludePreReleases = settings.OfferBetas;
             ctx.Options.IncludeFirmware = settings.IncludeFirmware;
+            ctx.Options.QueryPython = settings.QueryPython;
             ctx.Options.OwnBuildsFolder = settings.OwnBuildsFolder ?? "";
             // Cada búsqueda vuelve a leer lo instalado: el usuario pudo instalar o desinstalar algo desde la anterior.
             InventoryLoader.Invalidate(ctx);

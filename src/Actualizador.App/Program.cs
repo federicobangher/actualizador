@@ -273,6 +273,8 @@ namespace Actualizador.App
         public bool OfferBetas;
         /// <summary>2.0.63: buscar también BIOS y firmware. Desmarcado de fábrica (pedido del usuario).</summary>
         public bool IncludeFirmware;
+        /// <summary>2.0.72: revisar los paquetes de Python (pip). Marcado de fábrica.</summary>
+        public bool QueryPython = true;
         /// <summary>2.0.66: qué se actualiza solo al iniciar Windows (la tarea la activa Opciones) y cada cuánto se recuerda lo demás.</summary>
         public bool AutoWindows = true, AutoBrowsers = true, AutoOffice = true;
         public int ReminderMinutes = AutoUpdate.DefaultReminderMinutes;
@@ -323,6 +325,7 @@ namespace Actualizador.App
                 }
                 s.OfferBetas = Json.Str(o, "ofrecerBetas") == "true";
                 s.IncludeFirmware = Json.Str(o, "incluirFirmware") == "true";
+                s.QueryPython = Json.Str(o, "paquetesPython") != "false";
                 var auto = AutoUpdateSettings.From(delegate(string k) { return Json.Str(o, k); });
                 s.AutoWindows = auto.Windows; s.AutoBrowsers = auto.Browsers; s.AutoOffice = auto.Office; s.ReminderMinutes = auto.ReminderMinutes;
                 s.AllAtOnce = Json.Str(o, "todoDeUnaVez") != "false";
@@ -348,6 +351,7 @@ namespace Actualizador.App
                 d["catalogoFuentes"] = SourcesCatalogUrl ?? "";
                 d["ofrecerBetas"] = OfferBetas;
                 d["incluirFirmware"] = IncludeFirmware;
+                d["paquetesPython"] = QueryPython;
                 d["autoWindows"] = AutoWindows;
                 d["autoNavegadores"] = AutoBrowsers;
                 d["autoOffice"] = AutoOffice;
@@ -373,6 +377,7 @@ namespace Actualizador.App
             o.SourcesCatalogUrl = SourcesCatalogUrl ?? "";
             o.IncludePreReleases = OfferBetas;
             o.IncludeFirmware = IncludeFirmware;
+            o.QueryPython = QueryPython;
             o.OwnBuildsFolder = OwnBuildsFolder ?? "";
             return o;
         }

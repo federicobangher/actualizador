@@ -41,13 +41,14 @@ Ver la política vigente: «Más › Ver la política de la empresa» o `Actuali
 | `winget` | Repositorio de winget |
 | `navegadores` | Chrome, Edge, Firefox (sus servicios de versiones) |
 | `fabricante` | Sitios de los fabricantes (Office, Vivaldi, Adobe, AIMP…) |
-| `github` | Versiones publicadas en GitHub |
+| `github` | Versiones publicadas en GitHub — **2.0.72: apagada de fábrica** (de GitHub no se actualiza nada salvo que la política ponga `"github": true` o `Fuente_github` = 1) |
 | `sitio` | Páginas oficiales del catálogo `fuentes-oficiales.json` |
 | `windowsupdate` | Windows Update (actualizaciones y controladores) |
 | `catalogo` | Catálogo de Microsoft Update (controladores) |
 | `fabricante_equipo` | Herramientas del fabricante del equipo (Lenovo, Dell, HP…) |
 | `store` | Microsoft Store |
 | `externo` | Juegos de Steam (se le pide a Steam que actualice) y la carpeta de versiones de programas propios |
+| `python` | 2.0.72: paquetes de Python (pip) de las Python registradas en Windows, comparados con PyPI; se instala la versión más nueva que no rompa los demás paquetes (`pip check`; si algo queda roto, se vuelve a la anterior) |
 
 Los patrones comparan el texto **entero**, sin distinguir mayúsculas: `TeamViewer*` bloquea «TeamViewer 15» y
 `TeamViewer.TeamViewer`; `7-Zip` sólo bloquea exactamente «7-Zip».

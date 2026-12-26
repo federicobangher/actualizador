@@ -45,6 +45,7 @@ namespace Actualizador.Updates
             providers.Add(new StoreProvider());
             providers.Add(new SiteProvider());
             providers.Add(new ExternalProvider());
+            providers.Add(new PythonProvider());      // 2.0.72: paquetes de Python (pip)
         }
 
         /// <summary>Sólo para las pruebas: con los proveedores que se indican.</summary>
@@ -404,6 +405,8 @@ namespace Actualizador.Updates
             }
             if (!touched.Contains(OemToolsProvider.ProviderId)) carry.Add(OemToolsProvider.ProviderId);
             if (!touched.Contains(StoreProvider.ProviderId) && !touched.Contains(WingetProvider.ProviderId)) carry.Add(StoreProvider.ProviderId);
+            // 2.0.72: los paquetes de Python sólo cambian si se actualizó alguno.
+            if (!touched.Contains(PythonProvider.ProviderId)) carry.Add(PythonProvider.ProviderId);
             return carry;
         }
 
@@ -618,6 +621,7 @@ namespace Actualizador.Updates
                 case OemToolsProvider.ProviderId: return "herramienta del fabricante del equipo";
                 case SiteProvider.ProviderId: return "páginas oficiales";
                 case ExternalProvider.ProviderId: return "Steam y tu carpeta de versiones";
+                case PythonProvider.ProviderId: return "paquetes de Python";
                 default: return id;
             }
         }
@@ -714,6 +718,12 @@ namespace Actualizador.Updates
                         var plan = v.ProviderTag as VendorPlan;
                         string product = plan != null && plan.Product.Length > 0 ? plan.Product : v.Name;
                         string site = plan != null && plan.Check != null && !string.IsNullOrEmpty(plan.Check.Domain) ? plan.Check.Domain : "su fabricante";
+                        if (plan != null && plan.Check != null && plan.Check.SameMajorOnly && NodeJs.Major(o.AvailableVersion) != NodeJs.Major(v.AvailableVersion))
+                            // 2.0.72: Node.js: la de winget es de otra rama (versión mayor).
+                            v.Detail = (v.Detail ?? "").TrimEnd() + " " + (o.ProviderName == WingetProvider.ProviderId ? "winget" : "Otra fuente") + " ofrece la " +
+                                       o.AvailableVersion + ", de otra rama (versión mayor), que puede no ser compatible con lo que usa " + product +
+                                       ": se ofrece la última de la rama instalada. Para cambiar de rama, bajala de " + site + ".";
+                        else
                         v.Detail = (v.Detail ?? "").TrimEnd() + " " + (o.ProviderName == WingetProvider.ProviderId ? "winget" : "Otra fuente") + " ofrece la " +
                                    o.AvailableVersion + ", pero la página oficial de " + product + " (" + site + ") publica la " + v.AvailableVersion +
                                    ": manda la página oficial, y se va a ofrecer cuando la publique.";
@@ -970,6 +980,8 @@ namespace Actualizador.Updates
                 if (vp != null) { vp.Interactive = Interactive; vp.CloseRunning = CloseRunning; vp.Unattended = !string.Equals(Via, "interfaz", StringComparison.OrdinalIgnoreCase); }
                 var oem = p as OemToolsProvider;
                 if (oem != null) oem.Interactive = Interactive;
+                var pyp = p as PythonProvider;
+                if (pyp != null) pyp.CloseRunning = CloseRunning;
             }
             // Carpetas temporales que quedaron de una instalación anterior (un archivo en uso al terminar).
             BrowserProvider.CleanupStaleDownloadDirs();
@@ -1493,6 +1505,9 @@ namespace Actualizador.Updates
                     return RunningPrograms.Closable(RunningPrograms.InFolders(all, RunningPrograms.FoldersOf(((SitePlan)c.ProviderTag).Program)));
                 if (c.ProviderName == BrowserProvider.ProviderId)
                     return RunningPrograms.Closable(RunningPrograms.In(all, BrowserProvider.InstallFolder(c)));
+                // 2.0.72: un paquete de Python: lo que corre desde esa Python (un Jupyter abierto no deja reemplazar sus archivos).
+                if (c.ProviderName == PythonProvider.ProviderId)
+                    return RunningPrograms.Closable(RunningPrograms.In(all, PythonProvider.InstallFolder(c)));
             }
             catch (Exception ex) { Log.Warn("Programas abiertos de " + c.Name + ": " + ex.Message); }
             return none;

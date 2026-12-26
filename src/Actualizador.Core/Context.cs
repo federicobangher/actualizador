@@ -7,7 +7,7 @@ namespace Actualizador.Core
     public static class AppInfo
     {
         public const string Name = "Actualizador";
-        public const string Version = "2.0.71";
+        public const string Version = "2.0.72";
         const string BaseTitle = "Actualizador — programas, controladores y Windows";
 
         /// <summary>2.0.47 (pedido del usuario): quién lo hizo, en «Acerca de», en los datos del ejecutable y en «Aplicaciones instaladas».</summary>
@@ -270,6 +270,11 @@ namespace Actualizador.Core
         /// Catálogo de Microsoft Update nunca compara firmware.
         /// </summary>
         public bool IncludeFirmware;
+        /// <summary>
+        /// 2.0.72: revisar los paquetes de Python (pip) de las Python registradas en Windows contra PyPI. Marcado de fábrica (pedido del
+        /// usuario: un control de vulnerabilidades le marcaba setuptools, certifi, Jinja2… y Actualizador no los mostraba).
+        /// </summary>
+        public bool QueryPython = true;
         /// <summary>
         /// 2.0.8: carpeta donde el usuario deja las versiones de sus propios programas («RelojMonitor_1.9.0.7z»); los que no figuran
         /// en ningún catálogo se comparan con lo que hay ahí. Vacío = no se usa.

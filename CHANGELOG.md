@@ -1,5 +1,38 @@
 # Cambios
 
+## 2.0.72
+
+Pedido del usuario (26/12/2026), con la lista de un control de vulnerabilidades de un cliente: «Importante actualizar setuptools a
+83.0.0, certifi a 2026.10.18, pyasn1 a 0.6.5, urllib3 a 2.8.0, lxml a 6.1.0, mistune a 3.3.4, Node.js a 24.17.0, Jinja2 a 3.1.6;
+después Flask, protobuf, Pygments, bleach y fonttools. Instalé en una computadora de un cliente que tiene esos programas y no salió
+para actualizar». Los paquetes de Python no son programas de Windows sino librerías dentro de Python: winget y Windows Update no los
+informan, y Actualizador no los miraba. Node.js 24.17.0 es una versión de seguridad (junio de 2026).
+
+- **Paquetes de Python (pip)**, de las Python registradas en Windows: las de python.org, la de Microsoft Store y las del administrador de
+  Python. Cada paquete se compara con PyPI (pypi.org, la fuente oficial) y se ofrece **la versión más nueva que no rompa nada**: la que
+  aceptan los demás paquetes instalados (si otro pide protobuf<5, la 4.25.x, no la 7), esa versión de Python y con paquete listo para el
+  equipo; sin preliminares ni versiones retiradas. Si ninguna versión nueva es compatible, se muestra igual (no como «al día») con el
+  motivo, sin marcar. Se instala con pip y después se revisa con «pip check»: si quedó algo roto que antes andaba, se vuelven a poner las
+  versiones de antes de todo lo que cambió. Probado con una Python real: Jinja2 3.1.4 → 3.1.6, protobuf limitado a la 4.25.9 por otro
+  paquete, y la vuelta atrás al forzar una versión que rompía.
+- Una Python en una carpeta del usuario (la de python.org «para mí», la de la Store) se ejecuta como el usuario, sin elevar: si no, un
+  programa del usuario podría dejar código ahí para que corra como administrador. La de Archivos de programa corre aislada (-I). No se
+  tocan las Python que vienen adentro de otros programas (Inkscape, Blender, LibreOffice: se actualizan con el programa) ni Anaconda (sus
+  paquetes los maneja conda), ni lo instalado desde una carpeta.
+- Opciones › «Buscar también los paquetes de Python (pip)» (marcada de fábrica); en la consola, `--sin-python`; en la política de la
+  empresa, `fuentes.python`. Con «Cerrar los programas y apps abiertos» se cierra lo que corre desde esa Python (un Jupyter abierto no
+  deja reemplazar sus archivos).
+- **Node.js de nodejs.org**: la última versión de la **misma rama** (24.x → la 24 más nueva), con el .msi oficial firmado por OpenJS
+  Foundation y verificado con el SHA-256 que publica nodejs.org. Si winget ofrece otra rama (de la 24 a la 26, que puede romper lo que
+  usa Node.js), no manda y se explica.
+- **De GitHub no se actualiza nada** (pedido del usuario, 26/12/2026: «de GitHub no tiene que actualizar»): la fuente «github» queda
+  apagada de fábrica. Ya no se compara lo que winget da al día con el proyecto de GitHub del programa (Double Commander 1.2.13 salía
+  de ahí), ni se leen de GitHub Cura y Mullvad Browser (quedan con winget), ni el SHA-256 de 7-Zip (7-Zip se actualiza con winget, que
+  baja de 7-zip.org). Las betas, que salían de GitHub, tampoco. La política de la empresa la puede prender (`"fuentes": {"github": true}`).
+  Actualizador se sigue actualizando a sí mismo desde sus versiones publicadas, como antes.
+
+Pruebas nuevas (Pruebas2072.cs).
+
 ## 2.0.71
 
 Pedido del usuario (26/12/2026): «la opción de cerrar programa o app para actualizar tiene que aparecer siempre y no suele aparecer».

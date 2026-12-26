@@ -56,7 +56,9 @@ namespace Actualizador.Updates
         /// </summary>
         OfficialInstaller,
         /// <summary>2.0.41: el archivo de versiones de Tor Browser de la plataforma instalada (<see cref="Updates.TorBrowser"/>).</summary>
-        TorBrowser
+        TorBrowser,
+        /// <summary>2.0.72: Node.js: la última de la misma rama en nodejs.org/dist/index.json (<see cref="Updates.NodeJs"/>).</summary>
+        NodeDist
     }
 
     /// <summary>Cómo se instala la versión nueva.</summary>
@@ -114,6 +116,11 @@ namespace Actualizador.Updates
         public bool OneRowForAll;     // una sola fila para todas las entradas que coinciden (Office)
         /// <summary>Cada versión se instala en su carpeta, al lado de la anterior (Cura): la vieja no se «actualiza» si la nueva ya está.</summary>
         public bool SideBySide;
+        /// <summary>
+        /// 2.0.72: se ofrece sólo la última de la MISMA versión mayor (Node.js 24.x): la versión de otra rama que ofrezca winget no
+        /// manda (puede romper lo que usa el programa).
+        /// </summary>
+        public bool SameMajorOnly;
         public bool InstallerHasProductVersion;      // la versión del .exe descargado es la del producto (se rechaza una más vieja)
         /// <summary>Vino del catálogo de fuentes oficiales (JSON), no del programa: se instala sólo con el firmante de lo instalado.</summary>
         public bool FromCatalogFile;
@@ -563,6 +570,24 @@ namespace Actualizador.Updates
             // GitHub. El instalador es el que enlaza 7-zip.org para la arquitectura instalada (hoy lo aloja en el proyecto de GitHub del
             // autor). Igor Pavlov no firma sus instaladores: se instala sólo si el SHA-256 coincide con el que publica el autor para ese
             // mismo archivo y el instalador es de 7-Zip.
+            // 2.0.72: Node.js (pedido del usuario: un control de vulnerabilidades marcaba la 24.17.0, de seguridad, y no se ofrecía).
+            var node = new VendorCheck();
+            node.Id = "nodejs";
+            node.Vendor = "Node.js (nodejs.org)";
+            node.Product = "Node.js";
+            node.Name = new Regex(@"^Node\.js$", RX);
+            node.Url = NodeJs.IndexUrl;
+            node.InfoUrl = "https://nodejs.org/es/download";
+            node.Domain = "nodejs.org";
+            node.Feed = VendorFeed.NodeDist;
+            node.Install = VendorInstall.SignedInstaller;
+            node.ExeName = "node.exe";
+            node.Processes = new[] { "node" };
+            node.Signers = new[] { "OpenJS Foundation", "Node.js Foundation" };
+            node.SameMajorOnly = true;
+            node.HowToUpdate = "También se baja de https://nodejs.org/es/download: el instalador .msi de la misma versión mayor (rama) que tenés.";
+            list.Add(node);
+
             var sevenZip = new VendorCheck();
             sevenZip.Id = "7-zip";
             sevenZip.Vendor = "Igor Pavlov (7-zip.org)";

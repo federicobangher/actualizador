@@ -29,7 +29,7 @@ namespace Actualizador.App
         readonly GuiSettings settings;
         readonly CheckBox vendors = new CheckBox();
         readonly CheckBox betas = new CheckBox();
-        readonly CheckBox firmware = new CheckBox();
+        readonly CheckBox firmware = new CheckBox(), python = new CheckBox();
         /// <summary>2.0.64: un solo ToolTip para la ventana, que se libera con ella (antes uno nuevo por casilla cada vez que se abría).</summary>
         readonly ToolTip tips = new ToolTip();
 
@@ -160,6 +160,14 @@ namespace Actualizador.App
             tips.SetToolTip(firmware, "Desmarcada, no se consulta la herramienta del fabricante del equipo (Dell, HP, Lenovo) y lo que Windows Update ofrece " +
                 "de BIOS o firmware no se muestra ni se instala: la búsqueda es más rápida y nada toca la BIOS. El Catálogo de Microsoft Update nunca compara firmware.");
             outer.Controls.Add(firmware);
+            // 2.0.72: paquetes de Python (pip), marcado de fábrica.
+            python.Text = "Buscar también los paquetes de Python (pip) de las Python instaladas";
+            python.AutoSize = true; python.Checked = settings.QueryPython;
+            python.Margin = new Padding(3, 8, 3, 0);
+            tips.SetToolTip(python, "Las Python de python.org, de Microsoft Store y del administrador de Python. Se compara cada paquete con PyPI y se ofrece la versión " +
+                "más nueva que no rompa los demás paquetes instalados; si después pip encuentra algo roto, se vuelve a la versión anterior. No toca las Python que " +
+                "vienen adentro de otros programas ni Anaconda.");
+            outer.Controls.Add(python);
 
             // --- winget si falta y actualizar todo de una vez
             installWinget.Text = "Si winget no está instalado, instalarlo automáticamente (como administrador)";
@@ -562,6 +570,7 @@ namespace Actualizador.App
             settings.AutoOffice = autoOffice.Checked;
             settings.ReminderMinutes = autoRemind.Checked ? (int)autoMinutes.Value : 0;
             settings.IncludeFirmware = firmware.Checked && firmware.Enabled;
+            settings.QueryPython = python.Checked;
             settings.InstallWinget = installWinget.Checked;
             settings.Theme = theme.SelectedIndex == 1 ? "claro" : theme.SelectedIndex == 2 ? "oscuro" : "sistema";
             settings.VersionSource = src;

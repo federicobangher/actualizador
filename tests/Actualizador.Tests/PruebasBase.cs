@@ -42,6 +42,8 @@ namespace Actualizador.Tests
             Performance.Light = false;   // 2.0.21: las pruebas, iguales en cualquier equipo (el modo liviano tiene su prueba)
             // 2.0.47: los servidores que no responden se recuerdan en un archivo aparte, no en la carpeta de datos de quien prueba.
             UnresponsiveHosts.PathForTests = Path.Combine(Path.GetTempPath(), "act-hosts-" + Guid.NewGuid().ToString("N") + ".txt");
+            // 2.0.72: GitHub quedó apagado de fábrica; las pruebas de lo de GitHub (anteriores) lo prenden como antes. Pruebas2072 mira el de fábrica.
+            Actualizador.Core.Security.Policy.GitHubByDefaultForTests = true;
             // --- Núcleo: versiones, formato, JSON, argumentos y procesos (PruebasNucleo.cs)
             Run("VersionUtil", TestVersions);
             Run("Fmt", TestFmt);
@@ -541,6 +543,10 @@ namespace Actualizador.Tests
             Run("versión 2.0.70", TestVersion2070);
             Run("2.0.71: la opción de cerrar lo abierto aparece siempre y ve todos los programas y apps", TestCerrarSiempre2071);
             Run("versión 2.0.71", TestVersion2071);
+            Run("2.0.72: paquetes de Python (pip) contra PyPI, sin romper lo instalado", TestPaquetesDePython2072);
+            Run("2.0.72: Node.js de nodejs.org, la última de la misma rama", TestNodeJs2072);
+            Run("2.0.72: de GitHub no se actualiza (de fábrica)", TestSinGitHub2072);
+            Run("versión 2.0.72", TestVersion2072);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

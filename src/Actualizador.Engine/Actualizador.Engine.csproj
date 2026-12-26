@@ -13,6 +13,10 @@
     <Reference Include="Microsoft.CSharp" />
   </ItemGroup>
   <ItemGroup>
+    <!-- 2.0.72: el ayudante de los paquetes de Python, adentro del programa (no un archivo suelto que se pueda cambiar). -->
+    <EmbeddedResource Include="Updates\pip_helper.py" LogicalName="Actualizador.pip_helper.py" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Actualizador.Core\Actualizador.Core.csproj" />
     <InternalsVisibleTo Include="Actualizador.Tests" />
   </ItemGroup>

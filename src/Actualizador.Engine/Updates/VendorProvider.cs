@@ -122,8 +122,11 @@ namespace Actualizador.Updates
             var errors = new Dictionary<string, string>();
             var covered = new HashSet<InstalledProgram>();
             var failed = new List<FailedCheck>();
+            bool gitHub = (UpdateManager.PolicyForTests ?? Actualizador.Core.Security.Policy.Current).IsSourceAllowed(Actualizador.Core.Security.Policy.GitHubSource);
             foreach (var check in VendorCatalog.All)
             {
+                // 2.0.72: lo que se lee de GitHub (Cura, Mullvad Browser) no, salvo que la política lo prenda: quedan con winget.
+                if (check.Feed == VendorFeed.GitHubRelease && !gitHub) continue;
                 var matches = new List<InstalledProgram>();
                 // 2.0.8: lo que sólo se compara (no se instala desde acá) también se busca en las copias portables, encontradas por su
                 // acceso directo (Tor Browser se descomprime en el Escritorio, sin entrada en el registro).
@@ -699,6 +702,20 @@ namespace Actualizador.Updates
                         if (rel == null) break;
                         latest = rel.Version;
                         plan.InstallerUrl = rel.Binary;
+                        break;
+                    }
+                    case VendorFeed.NodeDist:
+                    {
+                        // 2.0.72: la última de la misma rama, con el .msi oficial y su SHA-256 de SHASUMS256.txt.
+                        var rel = NodeJs.ParseIndex(Fetch(ctx, check, check.Url, "application/json", cache), installed, plan.Arch);
+                        if (rel == null) { error = VersionUtil.Parse(installed) == null ? "no se pudo leer la versión instalada" : "nodejs.org no publica esa rama para " + plan.Arch; break; }
+                        latest = rel.Version;
+                        if (VersionUtil.IsNewer(latest, installed) && NodeJs.IsOfficialInstaller(rel.Url, rel.Version, plan.Arch))
+                        {
+                            plan.InstallerUrl = rel.Url;
+                            plan.InstallerSha256 = NodeJs.ParseShasums(Fetch(ctx, check, rel.ShasumsUrl, "text/plain", cache), rel.FileName) ?? "";
+                            if (plan.InstallerSha256.Length != 64) plan.InstallerUrl = null;   // sin el hash publicado no se instala
+                        }
                         break;
                     }
                     case VendorFeed.SparkleAppcast:

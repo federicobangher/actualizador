@@ -44,6 +44,10 @@ atacante —o un error— no pueda aprovecharlo.
   marcar nunca se instala solo, ni la herramienta del fabricante del equipo (BIOS), ni lo que abre una página.
 - `Actualizador.Cli.exe` y `Actualizador.Aviso.exe` son `asInvoker`: nunca piden elevación por su cuenta.
 - La revisión programada corre con la cuenta del usuario, sin privilegios (LeastPrivilege) y **no instala nada**.
+- Paquetes de Python (2.0.72): sólo de PyPI (pip verifica el hash de cada archivo que publica el índice) y sólo lo que ya está instalado.
+  Una Python en una carpeta que puede escribir un usuario común se ejecuta como ese usuario, sin elevar; la de Archivos de programa,
+  aislada (`-I`), con el ayudante en la línea de comandos y su resultado en una carpeta privada. Los nombres y versiones que devuelve se
+  validan antes de pasarlos a pip.
 - La actualización automática (2.0.66, opcional) corre al iniciar la sesión como administrador (HighestAvailable: la registra la
   ventana, que ya es de administrador) y ejecuta sólo `C:\Program Files\Actualizador\Actualizador.Aviso.exe --automatica` (la portable no
   puede activarla). Instala únicamente Windows Update (lo recomendado, sin controladores ni versiones preliminares), navegadores web y

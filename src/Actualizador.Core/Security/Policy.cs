@@ -27,7 +27,7 @@ namespace Actualizador.Core.Security
         public const string FileName = "politica.json";
 
         /// <summary>Fuentes que se pueden apagar (los identificadores coinciden con los de los proveedores del motor).</summary>
-        public static readonly string[] SourceIds = { "winget", "navegadores", "fabricante", "github", "sitio", "windowsupdate", "catalogo", "fabricante_equipo", "store", "externo" };
+        public static readonly string[] SourceIds = { "winget", "navegadores", "fabricante", "github", "sitio", "windowsupdate", "catalogo", "fabricante_equipo", "store", "externo", "python" };
 
         /// <summary>De dónde salió: «directiva de grupo», «archivo», «directiva de grupo y archivo» o «ninguna».</summary>
         public string Origin = "ninguna";
@@ -172,6 +172,7 @@ namespace Actualizador.Core.Security
                 {
                     if (Array.IndexOf(SourceIds, kv.Key.ToLowerInvariant()) < 0) { Problems.Add("Fuente desconocida en la política: «" + kv.Key + "»."); continue; }
                     if (kv.Value is bool && !(bool)kv.Value) DisabledSources.Add(kv.Key.ToLowerInvariant());
+                    if (kv.Value is bool && (bool)kv.Value && kv.Key.Equals(GitHubSource, StringComparison.OrdinalIgnoreCase)) GitHubAllowed = true;
                 }
             foreach (object x in Json.List(root, "bloquear")) AddPattern(Blocked, x as string, "bloquear");
             foreach (object x in Json.List(root, "editoresPermitidos")) AddPattern(AllowedPublishers, x as string, "editoresPermitidos");
@@ -249,7 +250,7 @@ namespace Actualizador.Core.Security
                 foreach (string id in SourceIds)
                 {
                     object v = get("Fuente_" + id);
-                    if (v is int) { any = true; if ((int)v == 0) DisabledSources.Add(id); else DisabledSources.Remove(id); }
+                    if (v is int) { any = true; if ((int)v == 0) DisabledSources.Add(id); else { DisabledSources.Remove(id); if (id == GitHubSource) GitHubAllowed = true; } }
                 }
                 any |= RegBool(get, "PermitirAbrirPaginas", ref AllowOpenPages);
                 any |= RegBool(get, "PermitirInstaladoresSinFirma", ref AllowUnsignedSiteInstallers);
@@ -286,8 +287,21 @@ namespace Actualizador.Core.Security
 
         public bool IsSourceAllowed(string providerId)
         {
-            return string.IsNullOrEmpty(providerId) || !DisabledSources.Contains(providerId);
+            if (string.IsNullOrEmpty(providerId)) return true;
+            if (DisabledSources.Contains(providerId)) return false;
+            // 2.0.72: GitHub, apagado de fábrica (pedido del usuario, 26/12/2026: «de GitHub no tiene que actualizar»). Se prende sólo con
+            // «fuentes.github: true» o Fuente_github = 1.
+            if (providerId.Equals(GitHubSource, StringComparison.OrdinalIgnoreCase)) return GitHubAllowed || GitHubByDefaultForTests;
+            return true;
         }
+
+        public const string GitHubSource = "github";
+
+        /// <summary>2.0.72: la política prende GitHub como fuente de programas (de fábrica, apagado).</summary>
+        public bool GitHubAllowed;
+
+        /// <summary>Sólo para las pruebas de lo de GitHub (anteriores a la 2.0.72): como antes, prendido sin pedirlo.</summary>
+        internal static bool GitHubByDefaultForTests;
 
         /// <summary>
         /// Por qué la política no deja instalar esta actualización, o null. <paramref name="isProgram"/>: los editores aprobados
