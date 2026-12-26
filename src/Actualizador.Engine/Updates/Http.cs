@@ -167,18 +167,50 @@ namespace Actualizador.Updates
 
         static bool IsProtected(string host) { lock (Gate) return Protected.Contains(host); }
 
+        /// <summary>
+        /// 2.0.73 (diagnóstico del usuario, 26/12/2026 15:29): www.millenniumit.com tardaba ~10 s y cortaba la conexión, dos veces; en la
+        /// misma búsqueda se volvía a leer (reintento de las páginas) y en la vuelta 2 de «todo de una vez», otra vez: 44 s de 50 s de
+        /// búsqueda por un solo servidor, en cada vuelta. Un servidor que en este rato no respondió dos veces seguidas (o cortó después de
+        /// esperar) se consulta, durante <see cref="RecentWindow"/>, una sola vez y con la espera corta. Sólo en memoria: no cuenta como
+        /// «un día sin responder» (eso sigue con <see cref="Mark"/>). Nunca para la fuente oficial de un fabricante.
+        /// </summary>
+        public static readonly TimeSpan RecentWindow = TimeSpan.FromMinutes(30);
+        static readonly Dictionary<string, DateTime> Recent = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+
+        public static void MarkRecent(string host)
+        {
+            if (!Applies(host)) return;
+            bool first;
+            lock (Gate) { first = !Recent.ContainsKey(host); Recent[host] = DateTime.UtcNow; }
+            if (first && !IsProtected(host))
+                Log.Info(host + " no respondió dos veces seguidas: durante " + (int)RecentWindow.TotalMinutes + " min se consulta una sola vez, con " + QuickTimeoutMs / 1000 + " s de espera");
+        }
+
+        /// <summary>2.0.73: ¿no respondió hace un rato (en esta misma ejecución)?</summary>
+        public static bool IsRecent(string host)
+        {
+            if (!Applies(host)) return false;
+            lock (Gate)
+            {
+                if (Protected.Contains(host)) return false;
+                DateTime d;
+                return Recent.TryGetValue(host, out d) && DateTime.UtcNow - d < RecentWindow;
+            }
+        }
+
         public static void Clear(string host)
         {
             if (!Applies(host)) return;
             lock (Gate)
             {
+                Recent.Remove(host);
                 if (!Load().Remove(host)) return;
                 Save();
             }
             Log.Info(host + " volvió a responder");
         }
 
-        internal static void ResetForTests() { lock (Gate) { hosts = null; Protected.Clear(); } }
+        internal static void ResetForTests() { lock (Gate) { hosts = null; Protected.Clear(); Recent.Clear(); } }
     }
 
     /// <summary>
@@ -331,6 +363,18 @@ namespace Actualizador.Updates
         internal static int RetryPauseMs = 5000;
         /// <summary>Pausa antes del único reintento de una consulta de texto.</summary>
         internal static int GetRetryPauseMs = 2000;
+        /// <summary>2.0.73: un corte que llega después de esta espera cuenta como «no responde» (ver UnresponsiveHosts.IsRecent).</summary>
+        internal static int SlowCutMs = 5000;
+
+        /// <summary>2.0.73: ¿es un corte de la conexión?</summary>
+        static bool IsCut(WebExceptionStatus s)
+        {
+            return s == WebExceptionStatus.ReceiveFailure || s == WebExceptionStatus.ConnectionClosed || s == WebExceptionStatus.SendFailure ||
+                   s == WebExceptionStatus.KeepAliveFailure || s == WebExceptionStatus.PipelineFailure;
+        }
+
+        /// <summary>Sólo para las pruebas: los reintentos de un pedido, con <paramref name="once"/> en vez de la red.</summary>
+        internal static string WithRetriesForTests(string url, int timeoutMs, Func<int, string> once) { return WithRetries(url, timeoutMs, once); }
 
         /// <summary>
         /// Sólo TLS 1.2 y 1.3. Antes se AGREGABA TLS 1.2 a lo que hubiera, y en .NET 4.0/4.5 lo que
@@ -837,10 +881,13 @@ namespace Actualizador.Updates
             // 2.0.47: un servidor que no respondió en las últimas búsquedas (go.acdsystems.com en 57 de 57) se consulta una sola vez y
             // con menos espera; si vuelve a responder, se lo olvida.
             // 2.0.52: la espera corta, sólo si no respondió en búsquedas de días distintos (y nunca para la fuente de un fabricante).
-            bool knownSlow = UnresponsiveHosts.IsQuick(host);
+            // 2.0.73: también si en este rato no respondió dos veces seguidas (UnresponsiveHosts.IsRecent).
+            bool recent = UnresponsiveHosts.IsRecent(host);
+            bool knownSlow = UnresponsiveHosts.IsQuick(host) || recent;
             int timeout = knownSlow ? Math.Min(timeoutMs, UnresponsiveHosts.QuickTimeoutMs) : timeoutMs;
             while (true)
             {
+                var watch = Stopwatch.StartNew();
                 try
                 {
                     string text = once(timeout);
@@ -850,11 +897,17 @@ namespace Actualizador.Updates
                 }
                 catch (HttpFailureException hf)
                 {
+                    // 2.0.73: un corte después de esperar (www.millenniumit.com: ~10 s y se cortaba) es tan lento como no responder.
+                    bool slow = hf.Status == WebExceptionStatus.Timeout || (hf.Retryable && IsCut(hf.Status) && watch.ElapsedMilliseconds >= SlowCutMs);
+                    if (slow && (knownSlow || attempt >= 2)) UnresponsiveHosts.MarkRecent(host);
                     if (hf.Status == WebExceptionStatus.Timeout && (knownSlow || attempt >= 2))
                     {
                         UnresponsiveHosts.Mark(host);
-                        if (knownSlow) throw new HttpFailureException(hf.Message + " (tampoco respondió en las búsquedas anteriores: se consultó una sola vez)", hf.InnerException, hf.StatusCode, hf.Status, false);
+                        if (knownSlow) throw new HttpFailureException(hf.Message + (recent ? " (tampoco respondió hace un rato: se consultó una sola vez)" : " (tampoco respondió en las búsquedas anteriores: se consultó una sola vez)"),
+                                                                     hf.InnerException, hf.StatusCode, hf.Status, false);
                     }
+                    if (knownSlow && hf.Retryable && IsCut(hf.Status))
+                        throw new HttpFailureException(hf.Message + " (tampoco respondió hace un rato: se consultó una sola vez)", hf.InnerException, hf.StatusCode, hf.Status, false);
                     if (!waited && ShouldWaitForNetwork(hf, host))
                     {
                         waited = true;

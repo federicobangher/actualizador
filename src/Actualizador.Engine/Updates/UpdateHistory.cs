@@ -29,7 +29,21 @@ namespace Actualizador.Updates
         public string Via = "";
 
         public bool Succeeded { get { return StatusCode == UpdateStatus.Instalada.ToString() || StatusCode == UpdateStatus.RequiereReinicio.ToString(); } }
-        public bool Failed { get { return StatusCode == UpdateStatus.Fallida.ToString(); } }
+        /// <summary>
+        /// Falló al intentarlo. 2.0.73: lo que ni se llegó a intentar (su fuente no lo procesó, no estaba disponible, se canceló antes)
+        /// no cuenta: si no, un error de Actualizador (los paquetes de Python de la 2.0.72) dejaba la fila «falló 2 veces» y sin marcar.
+        /// </summary>
+        public bool Failed { get { return StatusCode == UpdateStatus.Fallida.ToString() && !NotAttempted(Result); } }
+
+        /// <summary>¿El resultado dice que no se llegó a intentar? Pública para las pruebas.</summary>
+        public static bool NotAttempted(string result)
+        {
+            string r = (result ?? "").Trim();
+            return r.StartsWith("No se llegó a instalar: su fuente terminó sin procesarla", StringComparison.Ordinal)
+                || r.StartsWith(InstallTally.CancelledBeforeStart, StringComparison.Ordinal)
+                || r.EndsWith(" no está disponible", StringComparison.Ordinal)
+                || r.StartsWith("La búsqueda anterior de ", StringComparison.Ordinal);
+        }
     }
 
     /// <summary>

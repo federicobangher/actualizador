@@ -1,4 +1,4 @@
-# Actualizador 2.0.72: ayudante para los paquetes de Python (pip). Lo ejecuta Actualizador con cada Python del equipo:
+# Actualizador 2.0.73: ayudante para los paquetes de Python (pip). Lo ejecuta Actualizador con cada Python del equipo:
 #   python -I pip_helper.py buscar <salida.json>
 #   python -I pip_helper.py instalar <salida.json> <paquete> <version-nueva> <version-actual>
 # Sólo usa la biblioteca de Python y el «packaging» que trae pip. Escribe el resultado en <salida.json> (también si falla).
@@ -58,8 +58,15 @@ def installed():
             compiled = any(str(f).lower().endswith((".pyd", ".dll", ".so")) for f in (d.files or []))
         except Exception:
             pass
+        # 2.0.73: la carpeta donde está (site-packages). Python 3.15 y 3.15t (la «free-threaded») comparten la misma: el paquete es uno
+        # solo, y Actualizador no lo muestra dos veces.
+        where = ""
+        try:
+            where = os.path.normcase(os.path.abspath(str(d.locate_file(""))))
+        except Exception:
+            pass
         result[key] = {"name": name, "version": d.version, "installer": installer, "editable": editable, "local": local,
-                       "compiled": compiled, "requires": list(d.requires or [])}
+                       "compiled": compiled, "requires": list(d.requires or []), "where": where}
     return result
 
 
@@ -151,7 +158,8 @@ def buscar():
                 break
             if version == latest:
                 blockers = ["%s pide %s%s" % (by, p["name"], spec) for by, spec in bad][:3]
-        return {"name": p["name"], "installed": p["version"], "latest": str(latest), "target": str(target) if target else None, "blockers": blockers}
+        return {"name": p["name"], "installed": p["version"], "latest": str(latest), "target": str(target) if target else None, "blockers": blockers,
+                "where": p["where"]}
 
     rows, errors, skipped = [], [], []
     todo = []

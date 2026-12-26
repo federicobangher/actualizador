@@ -63,6 +63,11 @@ namespace Actualizador.Updates
         public UpdateKind Kind;
         public string Installed = "";
         public string Available = "";
+        /// <summary>
+        /// 2.0.73: ¿se puede comprobar en «Aplicaciones instaladas»? Un paquete de Python no está ahí: se lo daba por actualizado en el
+        /// primer recordatorio y no se recordaba más. Esos siguen hasta que el historial diga que se actualizaron.
+        /// </summary>
+        public bool InRegistry = true;
 
         public static PendingItem Of(UpdateCandidate c)
         {
@@ -71,6 +76,7 @@ namespace Actualizador.Updates
             p.Kind = c.Kind;
             p.Installed = c.InstalledVersion ?? "";
             p.Available = c.AvailableVersion ?? "";
+            p.InRegistry = c.ProviderName != PythonProvider.ProviderId;
             return p;
         }
     }
@@ -265,7 +271,7 @@ namespace Actualizador.Updates
             foreach (var it in items)
             {
                 if (done.Contains(it.Name.Trim())) continue;
-                if (it.Kind == UpdateKind.Programa && programs != null && programs.Count > 0 && Resolved(it, programs)) continue;
+                if (it.Kind == UpdateKind.Programa && it.InRegistry && programs != null && programs.Count > 0 && Resolved(it, programs)) continue;
                 left.Add(it);
             }
             return left;

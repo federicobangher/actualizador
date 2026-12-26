@@ -547,6 +547,13 @@ namespace Actualizador.Tests
             Run("2.0.72: Node.js de nodejs.org, la última de la misma rama", TestNodeJs2072);
             Run("2.0.72: de GitHub no se actualiza (de fábrica)", TestSinGitHub2072);
             Run("versión 2.0.72", TestVersion2072);
+            Run("2.0.73: los paquetes de Python se instalan y no salen dos veces (3.15 y 3.15t)", TestPythonSeInstala2073);
+            Run("2.0.73: lo que ni se intentó no cuenta como falla; recordatorios de Python", TestFallasNoIntentadas2073);
+            Run("2.0.73: opciones de la revisión programada, mensaje de GitHub y Node.js", TestOpcionesDelAviso2073);
+            Run("2.0.73: Python de otras cuentas y entornos de PyCharm (se muestran, no se ejecutan)", TestPythonDeOtrasCuentas2073);
+            Run("2.0.73: un servidor que tarda y corta no demora cada búsqueda", TestServidorQueCorta2073);
+            Run("2.0.73: lo que falla siempre igual no se repite solo", TestFallasQueSeRepiten2073);
+            Run("versión 2.0.73", TestVersion2073);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

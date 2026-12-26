@@ -76,7 +76,9 @@ namespace Actualizador.Tests
                 Check(Leer(raiz, "src/Actualizador.App/MainForm.Operations.cs").Contains("ctx.Options.IncludeFirmware = settings.IncludeFirmware;"), "cada búsqueda toma lo de Opciones");
                 string form = Leer(raiz, "src/Actualizador.App/OptionsForm.cs");
                 Check(form.Contains("Buscar también BIOS y firmware") && form.Contains("settings.IncludeFirmware = firmware.Checked && firmware.Enabled;"), "la casilla en Opciones");
-                Check(Leer(raiz, "src/Actualizador.Aviso/Program.cs").Contains("options.IncludeFirmware = ReadOption(\"incluirFirmware\") == \"true\";"), "la revisión programada también");
+                // 2.0.73: la revisión programada usa las opciones de la actualización automática (SearchOptions, en Automatica.cs).
+                Check(Leer(raiz, "src/Actualizador.Aviso/Automatica.cs").Contains("options.IncludeFirmware = ReadOption(\"incluirFirmware\") == \"true\";") &&
+                      Leer(raiz, "src/Actualizador.Aviso/Program.cs").Contains("var options = SearchOptions();"), "la revisión programada también");
                 string wu = Leer(raiz, "src/Actualizador.Engine/Updates/WindowsUpdateProvider.cs");
                 Check(wu.Contains("if (!firmware && type == 2 && IsFirmwareOffer(") && wu.Contains("if (!firmware && CatalogRules.IsFirmware(null, d)) continue;"),
                       "Windows Update: ni la oferta ni el dispositivo de la BIOS");

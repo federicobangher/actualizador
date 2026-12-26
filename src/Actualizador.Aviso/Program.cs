@@ -66,13 +66,8 @@ namespace Actualizador.Aviso
                 // 2.0.60: con la fuente de siempre si no se configuró otra (como la ventana desde la 2.0.32). Antes, sin nada configurado, la
                 // revisión programada nunca avisaba que había una versión nueva de Actualizador.
                 string source = SelfUpdate.EffectiveSource(ReadOption("fuenteVersiones"));
-                var options = new UpdateOptions();
-                options.QueryVendors = ReadOption("consultarFabricantes") != "false";
-                options.InstallWinget = ReadOption("instalarWinget") != "false";
-                options.SourcesCatalogUrl = ReadOption("catalogoFuentes") ?? "";
-                options.IncludePreReleases = ReadOption("ofrecerBetas") == "true";
-                options.IncludeFirmware = ReadOption("incluirFirmware") == "true";
-                options.OwnBuildsFolder = (ReadOption("carpetaPropia") ?? "").Trim();
+                // 2.0.73: las mismas opciones que la actualización automática (antes, dos copias; a ninguna se le sumó la de Python).
+                var options = SearchOptions();
                 var ctx = UpdateContext.Create(options);
                 var report = UpdateSession.Create(ctx);
                 var outcome = new ReviewOutcome();

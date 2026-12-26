@@ -1,5 +1,54 @@
 # Cambios
 
+## 2.0.73
+
+Auditoría y relevamiento completo pedido por el usuario (26/12/2026), con el diagnóstico de las 15:15 de su equipo con la 2.0.72
+(«hacé una auditoría y relevamiento full y corregí todos los bugs, no supongas nada, fijate bien»). Se revisaron el diagnóstico (registro
+de la ventana y del aviso, historial y la lista) y todo el código cambiado desde la 2.0.65.
+
+- **Los paquetes de Python nunca se instalaban** (el error más grave): al tocar «Actualizar», pip 26.3 → 26.3.1 quedaba «No se llegó a
+  instalar: su fuente terminó sin procesarla», dos veces seguidas. La 2.0.72 sumó Python a la búsqueda pero no a la lista fija de fuentes
+  que se instalan, y su prueba llamaba directo al proveedor, sin pasar por «Actualizar». Ahora Python se instala después de los
+  programas y antes de los controladores, y una fuente que no figure en esa lista se instala igual (antes de Windows Update) en vez de
+  quedar sin procesar. Prueba nueva de punta a punta, como «Actualizar seleccionadas», y otra que exige que toda fuente con la que se
+  busca se pueda instalar.
+- **pip salía dos veces** («pip (paquete de Python 3.15)» y «… 3.15t»): Python 3.15 y su versión «free-threaded» 3.15t están en la misma
+  carpeta y comparten los paquetes; actualizarlo en una lo actualiza en las dos. El ayudante ahora dice dónde está cada paquete y se
+  muestra una sola vez, en la Python normal (las «t» se revisan después).
+- **Lo que ni se llegó a intentar ya no cuenta como falla**: por el error de arriba, pip quedaba «Falló 2 veces con esta versión… no se
+  marca sola». Ahora «su fuente terminó sin procesarla», «cancelada antes de empezar», «… no está disponible» y «la búsqueda anterior
+  todavía no terminó» no cuentan para el historial de fallas; lo que falló de verdad (un instalador que terminó con error) sí.
+- **Recordatorios**: un paquete de Python no figura en «Aplicaciones instaladas», y el recordatorio lo daba por actualizado (o
+  desinstalado) en la primera vuelta. Ahora se recuerda hasta que el historial diga que se actualizó.
+- **La revisión programada y la actualización automática no leían la opción de Python**: con «Buscar también los paquetes de Python»
+  apagada en Opciones, los revisaban igual. Ahora las dos usan las mismas opciones (antes había dos copias del código).
+- **Node.js**: para ofrecer cerrarlo se buscaba cualquier «node.exe» abierto en el equipo, y otros programas traen el suyo (Adobe,
+  herramientas de desarrollo): se habrían cerrado. Ahora sólo lo que corre desde la carpeta de Node.js.
+- El registro decía «la política de la empresa no permite consultar GitHub» para 7-Zip, sin ninguna política: GitHub está apagado de
+  fábrica desde la 2.0.72. Ahora lo dice así.
+
+Con el diagnóstico de las 15:29 (la computadora del cliente del control de vulnerabilidades, con la 2.0.72):
+
+- **Python de otras cuentas y de los proyectos**: en la cuenta de soporte con la que se abrió Actualizador no hay ninguna Python
+  registrada (sólo el Python Launcher y PyCharm), y la búsqueda decía «Proveedor python: 0 filas» sin explicar nada. Los paquetes que
+  marcaba el control están en una Python de otra cuenta (la de python.org «para mí» se instala en la carpeta de cada usuario) o en el
+  entorno virtual de un proyecto. Ahora se revisan también las Python de las demás cuentas (python.org y el administrador de Python,
+  con lo instalado con `pip --user`) y los entornos de los proyectos de PyCharm de todas las cuentas. **No se ejecutan**: ejecutar como
+  administrador una Python que otra cuenta puede modificar le daría a esa cuenta el control del equipo. Se leen los archivos de sus
+  paquetes, se comparan con PyPI y los que tienen versión nueva aparecen en «Disponibles», sin casilla, con por qué y cómo actualizarlos
+  (abrir Actualizador en esa cuenta, o el comando de pip para esa Python o ese proyecto). Sin los instalados desde una carpeta ni los de
+  conda. Si no hay ninguna Python en ningún lado, se dice.
+- **Un servidor que tarda y corta ya no demora cada búsqueda**: www.millenniumit.com tardaba ~10 s y cortaba la conexión, dos veces; se
+  volvía a leer en el reintento de las páginas y otra vez en la vuelta 2 de «todo de una vez»: 44 s de los 50 s de cada búsqueda. Un
+  servidor que en este rato no respondió dos veces seguidas (o cortó después de esperar) se consulta durante 30 minutos una sola vez y
+  con 5 s de espera. Las fuentes oficiales de los fabricantes siguen con la espera completa.
+- **Lo que falla siempre igual no se repite solo**: Android Studio (winget no lo actualiza: el fabricante pide hacerlo desde el
+  programa) se volvía a marcar y se bajaban 1,4 GB para fallar igual; GnuPG de 32 bits (winget no publica la versión nueva para 32
+  bits), lo mismo. Con una sola falla de ese tipo ya no se marcan solos (se pueden marcar a mano). Un corte de la descarga, en cambio,
+  se sigue reintentando. El mensaje de «no admite actualización directa» ahora dice qué hacer.
+- Pruebas: la caché del catálogo de fuentes no miraba de qué lista propia salía (en el programa es siempre la misma, pero las pruebas
+  veían un catálogo vacío después de una que usaba otra lista). Corregido.
+
 ## 2.0.72
 
 Pedido del usuario (26/12/2026), con la lista de un control de vulnerabilidades de un cliente: «Importante actualizar setuptools a

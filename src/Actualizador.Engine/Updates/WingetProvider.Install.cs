@@ -1120,7 +1120,8 @@ namespace Actualizador.Updates
                 case 0x8A150111: return "El programa está abierto; cerralo y reintentá";
                 case 0x8A150112: return "El instalador rechazó los parámetros de instalación";
                 case 0x8A150113: return "El programa no es compatible con este sistema";
-                case 0x8A150114: return "El paquete no admite actualización directa";
+                // 2.0.73: lo que pasa y qué hacer (Android Studio: «Use el método proporcionado por el editor»).
+                case 0x8A150114: return "El paquete no admite actualización directa: winget no lo actualiza; se actualiza desde el propio programa (su opción de buscar actualizaciones) o con el instalador de su sitio";
                 case 0x8A150115: return "El instalador devolvió un error propio";
                 case 0x80070005: return "Acceso denegado (ejecutá como administrador)";
                 case 0x80072EE2: return "La descarga se cortó por tiempo de espera: el servidor del fabricante no respondió";

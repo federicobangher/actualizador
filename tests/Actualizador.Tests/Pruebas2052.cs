@@ -176,7 +176,9 @@ namespace Actualizador.Tests
                 string raiz = Raiz();
                 if (raiz == null) { Check(false, "no se encontró la raíz del repositorio"); return; }
                 string http = Leer(raiz, "src/Actualizador.Engine/Updates/Http.cs");
-                Check(http.Contains("bool knownSlow = UnresponsiveHosts.IsQuick(host);"), "la consulta usa la espera corta sólo si corresponde");
+                // 2.0.73: también si no respondió dos veces hace un rato (IsRecent, sólo en memoria).
+                Check(http.Contains("bool knownSlow = UnresponsiveHosts.IsQuick(host) || recent;") && http.Contains("bool recent = UnresponsiveHosts.IsRecent(host);"),
+                      "la consulta usa la espera corta sólo si corresponde");
                 Check(http.Contains("else if (UnresponsiveHosts.IsKnown(host)) UnresponsiveHosts.Clear(host);"), "si responde con la espera completa, también se olvida");
                 string vp = Leer(raiz, "src/Actualizador.Engine/Updates/VendorProvider.cs");
                 Check(vp.Contains("ProtectSources(check);"), "las fuentes de los fabricantes se protegen al consultarlas");

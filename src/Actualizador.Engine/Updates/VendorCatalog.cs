@@ -582,7 +582,9 @@ namespace Actualizador.Updates
             node.Feed = VendorFeed.NodeDist;
             node.Install = VendorInstall.SignedInstaller;
             node.ExeName = "node.exe";
-            node.Processes = new[] { "node" };
+            // 2.0.73: sin nombres de proceso: «node.exe» lo traen otros programas en su carpeta (Adobe, herramientas de desarrollo) y se
+            // cerrarían todos. Lo abierto se busca en la carpeta de Node.js (RunningPrograms.FoldersOf).
+            node.Processes = new string[0];
             node.Signers = new[] { "OpenJS Foundation", "Node.js Foundation" };
             node.SameMajorOnly = true;
             node.HowToUpdate = "También se baja de https://nodejs.org/es/download: el instalador .msi de la misma versión mayor (rama) que tenés.";

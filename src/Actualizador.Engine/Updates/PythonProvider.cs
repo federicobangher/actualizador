@@ -44,6 +44,8 @@ namespace Actualizador.Updates
     public sealed class PythonPackageRow
     {
         public string Name = "", Installed = "", Latest = "", Target;
+        /// <summary>2.0.73: la carpeta donde está instalado (su site-packages), para no mostrarlo dos veces si dos Python la comparten.</summary>
+        public string Where = "";
         public readonly List<string> Blockers = new List<string>();
     }
 
@@ -86,8 +88,10 @@ namespace Actualizador.Updates
         {
             if (ctx.Options != null && !ctx.Options.QueryPython) return;
             var installs = InstallsForTests != null ? InstallsForTests() : FindInstalls(notes);
-            if (installs.Count == 0) return;
-            int checkedCount = 0, rows = 0;
+            int checkedCount = 0, rows = 0, shared = 0;
+            // 2.0.73 (diagnóstico del usuario): Python 3.15 y 3.15t (free-threaded, misma carpeta) comparten site-packages: «pip» salía dos
+            // veces y actualizarlo en una lo actualizaba en las dos. Cada paquete (carpeta + nombre) se muestra una sola vez, en la primera.
+            var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var py in installs)
             {
                 ctx.ThrowIfCancelled();
@@ -102,14 +106,45 @@ namespace Actualizador.Updates
                     continue;
                 }
                 checkedCount += scan.Checked;
-                foreach (var r in scan.Rows) { output.Add(MakeCandidate(py, scan, r)); rows++; }
+                foreach (var r in scan.Rows)
+                {
+                    string where = (r.Where ?? "").Trim().TrimEnd('\\', '/');
+                    if (where.Length > 0)
+                    {
+                        string key = where + "|" + Canon(r.Name), first;
+                        if (seen.TryGetValue(key, out first))
+                        {
+                            shared++;
+                            Log.Info(py.Label + ": " + r.Name + " es el mismo de " + first + " (comparten " + where + "); se muestra una sola vez");
+                            continue;
+                        }
+                        seen[key] = py.Label;
+                    }
+                    output.Add(MakeCandidate(py, scan, r));
+                    rows++;
+                }
                 foreach (string e in scan.Errors) Log.Info("PyPI (" + py.Label + "): " + e);
                 if (scan.Skipped.Count > 0) Log.Info(py.Label + ": no se revisan " + string.Join(", ", scan.Skipped.ToArray()));
                 if (string.IsNullOrEmpty(scan.Pip) && scan.Rows.Count > 0)
                     notes.Add(py.Label + " no tiene pip: sus paquetes se muestran pero no se pueden actualizar desde acá (se instala con «" + py.Exe + " -m ensurepip»).");
             }
+            // 2.0.73: las Python de otras cuentas y los entornos de PyCharm (no se ejecutan: se leen sus archivos). Ver PythonElsewhere.
+            int others = 0;
+            try { others = PythonElsewhere.Scan(ctx, output, notes, installs.ConvertAll(delegate(PythonInstall p) { return p.Dir; })); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { Log.Warn("Paquetes de Python de otras cuentas: " + ex.Message); }
+            if (installs.Count == 0)
+            {
+                // 2.0.73: antes no decía nada («Proveedor python: 0 filas»), y no se sabía si se había buscado.
+                if (others == 0)
+                    notes.Add("Paquetes de Python: esta cuenta no tiene ninguna Python registrada en Windows, y no se encontraron Python de otras cuentas ni entornos " +
+                              "de PyCharm (el Python Launcher solo no trae paquetes). Si un control de seguridad marca paquetes de Python, fijate en qué carpeta los " +
+                              "encontró: puede ser el entorno de un proyecto o una Python que trae otro programa adentro (esa se actualiza con el programa).");
+                return;
+            }
             notes.Add("Paquetes de Python: " + Fmt.Plural(checkedCount, "revisado", "revisados") + " con PyPI en " +
-                      Fmt.Plural(installs.Count, "instalación", "instalaciones") + " de Python; " + Fmt.Plural(rows, "con versión nueva", "con versión nueva") + ".");
+                      Fmt.Plural(installs.Count, "instalación", "instalaciones") + " de Python; " + Fmt.Plural(rows, "con versión nueva", "con versión nueva") +
+                      (shared > 0 ? " (" + Fmt.Plural(shared, "paquete compartido", "paquetes compartidos") + " entre dos Python de la misma carpeta, mostrados una vez)" : "") + ".");
         }
 
         // ------------------------------------------------------------------ Filas
@@ -177,6 +212,8 @@ namespace Actualizador.Updates
                 if (name == null || !SafeName.IsMatch(name) || installed == null || !SafeVersion.IsMatch(installed) || latest == null || !SafeVersion.IsMatch(latest)) continue;
                 if (target != null && !SafeVersion.IsMatch(target)) target = null;
                 var r = new PythonPackageRow { Name = name, Installed = installed, Latest = latest, Target = target };
+                string where = Json.Str(o, "where");
+                if (where != null && where.Length <= 1024 && where.IndexOfAny(new[] { '\0', '\r', '\n' }) < 0) r.Where = where;
                 foreach (var b in Json.List(o, "blockers") ?? new List<object>()) if (b is string) r.Blockers.Add(Fmt.Truncate((string)b, 160));
                 s.Rows.Add(r);
             }
@@ -401,6 +438,15 @@ namespace Actualizador.Updates
             return Select(found, File.Exists);
         }
 
+        /// <summary>¿Es una Python «free-threaded» (3.13t, python3.15t.exe)?</summary>
+        public static bool IsFreeThreaded(PythonInstall py)
+        {
+            if (py == null) return false;
+            string path = (py.Exe ?? "").Replace('\\', '/');
+            string exe = Path.GetFileNameWithoutExtension(path.Substring(path.LastIndexOf('/') + 1));
+            return (py.Tag ?? "").Trim().EndsWith("t", StringComparison.OrdinalIgnoreCase) || exe.EndsWith("t", StringComparison.OrdinalIgnoreCase);
+        }
+
         /// <summary>Normaliza, descarta las que no existen y las repetidas (por su python.exe). Pública para las pruebas.</summary>
         public static List<PythonInstall> Select(List<PythonInstall> found, Func<string, bool> exists)
         {
@@ -422,7 +468,10 @@ namespace Actualizador.Updates
                 py.Store = exe.IndexOf(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase) >= 0;
                 result.Add(py);
             }
-            return result;
+            // 2.0.73: primero las Python normales y después las «t» (free-threaded): si comparten carpeta, el paquete queda en la normal.
+            var normal = result.FindAll(delegate(PythonInstall x) { return !IsFreeThreaded(x); });
+            normal.AddRange(result.FindAll(IsFreeThreaded));
+            return normal;
         }
     }
 }

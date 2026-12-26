@@ -36,6 +36,8 @@ namespace Actualizador.Updates
         static readonly object gate = new object();
         static string stamp = null;
         static List<VendorCheck> merged;
+        /// <summary>2.0.73: de qué lista propia salió <see cref="merged"/> (antes no se miraba: con otra lista devolvía la de antes).</summary>
+        static List<VendorCheck> mergedFrom;
 
         public static string LocalPath { get { return Path.Combine(AppInfo.DataDirectory, FileName); } }
         public static string ProgramPath { get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, FileName); } }
@@ -48,7 +50,7 @@ namespace Actualizador.Updates
             string now = Stamp();
             lock (gate)
             {
-                if (merged != null && now == stamp) return merged;
+                if (merged != null && now == stamp && ReferenceEquals(mergedFrom, builtIn)) return merged;
                 var list = new List<VendorCheck>(builtIn);
                 var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var b in builtIn) ids.Add(b.Id);
@@ -60,6 +62,7 @@ namespace Actualizador.Updates
                     if (error != null) Log.Warn("Catálogo de fuentes " + path + ": " + error);
                 }
                 merged = list;
+                mergedFrom = builtIn;
                 stamp = now;
                 return merged;
             }

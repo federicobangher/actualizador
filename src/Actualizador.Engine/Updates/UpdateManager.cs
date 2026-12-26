@@ -48,6 +48,9 @@ namespace Actualizador.Updates
             providers.Add(new PythonProvider());      // 2.0.72: paquetes de Python (pip)
         }
 
+        /// <summary>Sólo para las pruebas: las fuentes con las que se busca (2.0.73: todas tienen que poder instalarse).</summary>
+        internal List<string> ProviderIdsForTests { get { return providers.ConvertAll(delegate(IUpdateProvider p) { return p.Name; }); } }
+
         /// <summary>Sólo para las pruebas: con los proveedores que se indican.</summary>
         internal UpdateManager(IEnumerable<IUpdateProvider> only)
         {
@@ -1007,7 +1010,7 @@ namespace Actualizador.Updates
             // trabaja, lo corta) y MIENTRAS se instala lo demás. La Store descarga e instala por su cuenta en segundo plano y acá
             // sólo se mide qué cambió: antes todo lo demás (navegadores, fabricantes, controladores, Windows Update) esperaba esos
             // minutos sin hacer nada.
-            string[] order = { WingetProvider.ProviderId, StoreProvider.ProviderId, BrowserProvider.ProviderId, VendorProvider.ProviderId, SiteProvider.ProviderId, ExternalProvider.ProviderId, CatalogDriverProvider.ProviderId, OemToolsProvider.ProviderId, WindowsUpdateProvider.ProviderId };
+            var order = InstallOrder(queue);
             Thread storeThread = null;
             StoreProvider storeRunning = null;
             // 2.0.25: Windows Update va último, pero sus descargas empiezan ya, mientras se instala lo demás.
@@ -1115,6 +1118,26 @@ namespace Actualizador.Updates
             var fin = new Dictionary<string, object>();
             fin["resumen"] = text;
             AuditTrail.Write("instalacion-fin", fin, EventLogWriter.Ids.InstallFinished, EventLogWriter.Level.Information, "Actualización terminada: " + text);
+        }
+
+        /// <summary>
+        /// En qué orden se instala cada fuente. 2.0.73 (diagnóstico del usuario, 26/12/2026 15:15): los paquetes de Python de la 2.0.72
+        /// nunca se instalaban («No se llegó a instalar: su fuente terminó sin procesarla») porque esta lista era fija y no los tenía.
+        /// Ahora van después de los programas, y una fuente que no figure en la lista se instala igual, antes de Windows Update.
+        /// </summary>
+        public static List<string> InstallOrder(IEnumerable<UpdateCandidate> queue)
+        {
+            var order = new List<string> { WingetProvider.ProviderId, StoreProvider.ProviderId, BrowserProvider.ProviderId, VendorProvider.ProviderId, SiteProvider.ProviderId,
+                                           ExternalProvider.ProviderId, PythonProvider.ProviderId, CatalogDriverProvider.ProviderId, OemToolsProvider.ProviderId };
+            if (queue != null)
+                foreach (var c in queue)
+                    if (c != null && !string.IsNullOrEmpty(c.ProviderName) && c.ProviderName != WindowsUpdateProvider.ProviderId && !order.Contains(c.ProviderName))
+                    {
+                        Log.Warn("Instalación: la fuente «" + c.ProviderName + "» no estaba en el orden de instalación; va antes de Windows Update");
+                        order.Add(c.ProviderName);
+                    }
+            order.Add(WindowsUpdateProvider.ProviderId);
+            return order;
         }
 
         /// <summary>

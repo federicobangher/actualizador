@@ -45,6 +45,8 @@ namespace Actualizador.Aviso
             options.SourcesCatalogUrl = ReadOption("catalogoFuentes") ?? "";
             options.IncludePreReleases = ReadOption("ofrecerBetas") == "true";
             options.IncludeFirmware = ReadOption("incluirFirmware") == "true";
+            // 2.0.73: también la de los paquetes de Python (2.0.72), que acá no se leía: con la opción apagada se revisaban igual.
+            options.QueryPython = ReadOption("paquetesPython") != "false";
             options.OwnBuildsFolder = (ReadOption("carpetaPropia") ?? "").Trim();
             return options;
         }

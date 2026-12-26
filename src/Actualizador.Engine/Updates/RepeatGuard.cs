@@ -24,6 +24,22 @@ namespace Actualizador.Updates
         /// <summary>Fallas con la misma versión a partir de las cuales no se marca sola.</summary>
         public const int FailuresToUnmark = 2;
 
+        /// <summary>
+        /// 2.0.73: ¿la falla se repite igual cada vez, sin importar el momento? winget no actualiza ese paquete (el fabricante pide su propio
+        /// método), no publica la versión para la arquitectura instalada, el programa no es compatible con este Windows, lo bloquea una
+        /// directiva, o el manifiesto no trae con qué instalarlo. Pública para las pruebas.
+        /// </summary>
+        public static bool AlwaysFails(string result)
+        {
+            string r = result ?? "";
+            return r.IndexOf("El paquete no admite actualización directa", StringComparison.Ordinal) >= 0 ||
+                   r.IndexOf("winget no publica la ", StringComparison.Ordinal) >= 0 ||
+                   r.IndexOf("El programa no es compatible con este sistema", StringComparison.Ordinal) >= 0 ||
+                   r.IndexOf("Bloqueada por directiva", StringComparison.Ordinal) >= 0 ||
+                   r.IndexOf("No hay una versión compatible para instalar", StringComparison.Ordinal) >= 0 ||
+                   WingetProvider.IsStructuralFailure(r);
+        }
+
         /// <summary>Qué hizo con la lista (para el registro y las pruebas).</summary>
         public sealed class Outcome { public int Waiting, Repeated, Failing, FailedOnce, WaitingApp; }
 
@@ -134,6 +150,17 @@ namespace Actualizador.Updates
                 }
                 if (lastFail == null) continue;
                 string why = Fmt.Truncate((lastFail.Result ?? "").Trim(), 220);
+                // 2.0.73: una falla que no depende del momento no se repite sola ni una vez más (Android Studio: winget no lo actualiza; se
+                // volvía a bajar 1,4 GB para fallar igual).
+                if (failed < FailuresToUnmark && AlwaysFails(lastFail.Result))
+                {
+                    c.Recommended = false;
+                    c.ManualOnly = true;
+                    c.Detail = "Falló el " + Fmt.Date(lastFail.When) + (why.Length > 0 ? ": " + why : "") + ". Es una falla que se repite igual cada vez (no depende " +
+                               "del momento): no se marca sola ni con «Marcar todo»; si cambió algo y querés reintentar, marcala a mano. " + (c.Detail ?? "");
+                    o.Failing++;
+                    continue;
+                }
                 if (failed >= FailuresToUnmark)
                 {
                     c.Recommended = false;

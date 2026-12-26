@@ -214,8 +214,9 @@ namespace Actualizador.Tests
                 var ctx = new UpdateContext(); ctx.Os = Os(10, 0, 26200, "Professional", false); ctx.ProgramsLoaded = true;
                 man.Install(ctx, rep, new List<UpdateCandidate> { fila }, false, null);
                 var delMotor = UpdateHistory.Load(man.HistoryPath, 10);
-                Check(delMotor.Count == 1 && delMotor[0].Name == "Paquete" && delMotor[0].Failed && delMotor[0].Via == "programada" && delMotor[0].From == "1.0",
-                      "el motor anota la tanda, con la versión de antes");
+                // 2.0.73: queda «Falló» en el historial, pero no cuenta como intento fallido (ver HistoryEntry.NotAttempted).
+                Check(delMotor.Count == 1 && delMotor[0].Name == "Paquete" && delMotor[0].StatusCode == UpdateStatus.Fallida.ToString() && !delMotor[0].Failed &&
+                      delMotor[0].Via == "programada" && delMotor[0].From == "1.0", "el motor anota la tanda, con la versión de antes: " + (delMotor.Count > 0 ? delMotor[0].Result : ""));
                 var sinHistorial = new UpdateManager(); sinHistorial.HistoryPath = "";
                 var fila2 = FilaWinget("Otro", "X.Otro", "1.0", "2.0");
                 sinHistorial.Install(ctx, rep, new List<UpdateCandidate> { fila2 }, false, null);

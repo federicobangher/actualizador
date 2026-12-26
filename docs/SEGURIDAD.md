@@ -48,6 +48,10 @@ atacante —o un error— no pueda aprovecharlo.
   Una Python en una carpeta que puede escribir un usuario común se ejecuta como ese usuario, sin elevar; la de Archivos de programa,
   aislada (`-I`), con el ayudante en la línea de comandos y su resultado en una carpeta privada. Los nombres y versiones que devuelve se
   validan antes de pasarlos a pip.
+- Las Python de **otras cuentas** y los entornos virtuales de los proyectos (2.0.73) **nunca se ejecutan**: esa carpeta la puede
+  modificar esa cuenta, y ejecutar su python.exe o su biblioteca como administrador le daría el control del equipo. Se leen sólo los
+  archivos de sus paquetes (`*.dist-info`: nombre y versión, sin seguir enlaces) y se comparan con PyPI; se muestran sin casilla, con
+  cómo actualizarlos desde esa cuenta o desde el proyecto.
 - La actualización automática (2.0.66, opcional) corre al iniciar la sesión como administrador (HighestAvailable: la registra la
   ventana, que ya es de administrador) y ejecuta sólo `C:\Program Files\Actualizador\Actualizador.Aviso.exe --automatica` (la portable no
   puede activarla). Instala únicamente Windows Update (lo recomendado, sin controladores ni versiones preliminares), navegadores web y

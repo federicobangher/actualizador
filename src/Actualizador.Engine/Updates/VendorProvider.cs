@@ -295,7 +295,7 @@ namespace Actualizador.Updates
             if (api == null) return null;
             if (!(UpdateManager.PolicyForTests ?? Actualizador.Core.Security.Policy.Current).IsSourceAllowed("github"))
             {
-                Log.Info(check.Product + ": la política de la empresa no permite consultar GitHub; sin el SHA-256 publicado no se instala desde acá");
+                Log.Info(check.Product + ": GitHub está apagado (de fábrica desde la 2.0.72, o por la política de la empresa); sin el SHA-256 que publica ahí no se instala desde acá (queda winget)");
                 return null;
             }
             string json, err;

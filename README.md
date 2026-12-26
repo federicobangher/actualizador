@@ -48,7 +48,8 @@ Códigos de salida: `0` al día / todo instalado · `10` hay pendientes · `3` a
 
 **Paquetes de Python y Node.js** (2.0.72): los paquetes de pip de las Python instaladas se comparan con PyPI y se actualizan a la
 versión más nueva que no rompa los demás (si `pip check` encuentra algo roto, se vuelve atrás); Node.js, a la última de su misma rama
-desde nodejs.org.
+desde nodejs.org. Las Python de otras cuentas del equipo y los entornos de los proyectos de PyCharm (2.0.73) se revisan leyendo sus
+archivos, sin ejecutarlos: sus paquetes viejos se muestran con cómo actualizarlos desde esa cuenta o desde el proyecto.
 
 **Revisión programada**: Opciones › «Buscar actualizaciones automáticamente y avisar» (o `Actualizador.Cli programar
 semanal --dia viernes --hora 12:30`). Busca sin instalar nada y avisa junto al reloj.
@@ -79,7 +80,7 @@ Con el código fuente, `Instalar.cmd` en un equipo sin el SDK baja esa misma ver
 ```
 powershell -ExecutionPolicy Bypass -File build\Build.ps1         # compila y corre las pruebas
 powershell -ExecutionPolicy Bypass -File build\Publish.ps1       # publish\Actualizador (con .NET adentro)
-powershell -ExecutionPolicy Bypass -File build\Empaquetar.ps1    # dist\Actualizador-2.0.72.7z para los equipos (.zip sin 7-Zip)
+powershell -ExecutionPolicy Bypass -File build\Empaquetar.ps1    # dist\Actualizador-2.0.73.7z para los equipos (.zip sin 7-Zip)
 Instalar.cmd                                                     # publica (si hace falta) e instala en este equipo
 Instalar.cmd /quitar                                             # desinstala (también: Configuración › Aplicaciones, o Más › Desinstalar)
 Publicar.cmd                                                     # publica esta versión en GitHub: los equipos se actualizan solos
@@ -103,7 +104,7 @@ Firma de código con un certificado comercial (Authenticode): `build\Publish.ps1
 Además de la que se instala, una que **no se instala**: para llevar en un pendrive y usar equipo por equipo.
 
 ```
-Portable.cmd                                                     # dist\Actualizador-2.0.72-portable.7z (o .zip sin 7-Zip)
+Portable.cmd                                                     # dist\Actualizador-2.0.73-portable.7z (o .zip sin 7-Zip)
 powershell -ExecutionPolicy Bypass -File build\EmpaquetarPortable.ps1 -CertificadoHuella <huella>   # firmada
 ```
 
