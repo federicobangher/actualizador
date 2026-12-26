@@ -1,5 +1,21 @@
 # Cambios
 
+## 2.0.71
+
+Pedido del usuario (26/12/2026): «la opción de cerrar programa o app para actualizar tiene que aparecer siempre y no suele aparecer».
+
+- **La opción aparece siempre** que se actualicen programas o apps: si ahora no hay nada abierto, dice «(ahora no hay ninguno abierto)»
+  y queda marcada; antes de instalar cada uno se revisa otra vez y, si se abrió mientras tanto, se lo cierra.
+- **Se ve abierto todo lo que se actualiza**: los navegadores (Chrome, Edge, Firefox, Brave y los demás), las apps de la Store (por la
+  carpeta de su paquete), los programas instalados con MSI que no registran su carpeta (Double Commander: la carpeta sale de Windows
+  Installer) y los de los fabricantes o de GitHub aunque el catálogo no diga el nombre de su proceso (por las carpetas del programa).
+  Antes, winget miraba sólo la primera carpeta registrada y los navegadores y las apps no se miraban.
+- Igual que antes: a los que tienen ventana se les pide cerrarse como con la ✕ (si preguntan si guardar, no se los fuerza), los servicios
+  los maneja su instalador, nunca se cierra nada de Windows, de Program Files entero ni de otra sesión, y la actualización automática al
+  iniciar Windows sigue sin cerrar nada.
+
+Pruebas nuevas (Pruebas2071.cs).
+
 ## 2.0.70
 
 Diagnóstico del usuario (26/12/2026 10:30): Double Commander 1.2.13 no se instalaba nunca («el instalador no tiene firma digital y no se

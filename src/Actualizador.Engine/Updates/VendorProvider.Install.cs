@@ -144,7 +144,16 @@ namespace Actualizador.Updates
                 }
             }
             string running = FirstRunning(plan.Processes);
-            if (running == null) return null;
+            if (running == null)
+            {
+                // 2.0.71: sin el nombre de su proceso en el catálogo (lo de GitHub, como Double Commander), por las carpetas del programa.
+                var inFolders = RunningPrograms.Closable(RunningPrograms.InFolders(RunningPrograms.Snapshot(), RunningPrograms.FoldersOf(plan.Program)));
+                if (inFolders.Count == 0) return null;
+                string names = RunningPrograms.Names(inFolders);
+                if (!CloseRunning) { Log.Info(c.Name + ": está abierto (" + names + "); no se cierra porque no se pidió"); return null; }
+                string left = RunningPrograms.CloseForInstall(ctx, c, inFolders, changed);
+                return left == null ? null : left + " sigue abierto (puede estar preguntando si guardar algo): cerralo y reintentá";
+            }
             if (CloseRunning && ClosesProcesses(plan))
             {
                 var open = RunningPrograms.Closable(RunningPrograms.ByName(RunningPrograms.Snapshot(), plan.Processes));

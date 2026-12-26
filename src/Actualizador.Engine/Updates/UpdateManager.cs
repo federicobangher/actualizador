@@ -965,7 +965,7 @@ namespace Actualizador.Updates
                 var wg = p as WingetProvider;
                 if (wg != null) { wg.Interactive = Interactive; wg.CloseRunning = CloseRunning; wg.Unattended = !string.Equals(Via, "interfaz", StringComparison.OrdinalIgnoreCase); }
                 var br = p as BrowserProvider;
-                if (br != null) br.Interactive = Interactive;
+                if (br != null) { br.Interactive = Interactive; br.CloseRunning = CloseRunning; }
                 var vp = p as VendorProvider;
                 if (vp != null) { vp.Interactive = Interactive; vp.CloseRunning = CloseRunning; vp.Unattended = !string.Equals(Via, "interfaz", StringComparison.OrdinalIgnoreCase); }
                 var oem = p as OemToolsProvider;
@@ -1440,39 +1440,62 @@ namespace Actualizador.Updates
             List<RunningProcess> all = null;
             foreach (var c in selected)
             {
-                if (c == null || c.Kind != UpdateKind.Programa) continue;
-                List<RunningProcess> open = null;
+                if (!CanBeOpen(c)) continue;
+                if (all == null) all = RunningPrograms.Snapshot();
+                var open = RunningFor(ctx, c, all);
+                if (open.Count > 0) result.Add(new KeyValuePair<UpdateCandidate, List<RunningProcess>>(c, open));
+            }
+            return result;
+        }
+
+        /// <summary>2.0.71: ¿es algo que puede estar abierto (un programa o una app de la Store), para ofrecer cerrarlo antes de actualizarlo?</summary>
+        public static bool CanBeOpen(UpdateCandidate c)
+        {
+            if (c == null) return false;
+            if (c.Kind == UpdateKind.Programa) return true;
+            return c.Kind == UpdateKind.Store && c.ProviderName == WingetProvider.ProviderId;
+        }
+
+        /// <summary>
+        /// 2.0.71: los procesos abiertos de lo que se va a actualizar, para TODOS los orígenes. Antes, winget sólo con la primera carpeta
+        /// registrada (un MSI sin InstallLocation no tenía ninguna), los navegadores y las apps de la Store nunca, y los programas de los
+        /// fabricantes sólo si el catálogo decía el nombre de su proceso. Pedido del usuario (26/12/2026): «la opción de cerrar programa o
+        /// app para actualizar tiene que aparecer siempre y no suele aparecer».
+        /// </summary>
+        public static List<RunningProcess> RunningFor(UpdateContext ctx, UpdateCandidate c, List<RunningProcess> all)
+        {
+            var none = new List<RunningProcess>();
+            if (!CanBeOpen(c) || all == null) return none;
+            try
+            {
                 if (c.ProviderName == WingetProvider.ProviderId)
                 {
                     var w = c.ProviderTag as WingetRow;
-                    if (w == null) continue;
-                    string folder = RunningPrograms.FolderOf(WingetProvider.FindProgram(ctx.Programs, w.Name, w.Version));
-                    if (folder.Length == 0) continue;
-                    if (all == null) all = RunningPrograms.Snapshot();
-                    open = RunningPrograms.Closable(RunningPrograms.In(all, folder));
+                    if (w == null || w.PortableCopy) return none;
+                    if (w.Source.Equals("msstore", StringComparison.OrdinalIgnoreCase) || c.Kind == UpdateKind.Store)
+                        return RunningPrograms.Closable(RunningPrograms.InPackages(all, RunningPrograms.StoreAppFolders(InventoryLoader.EnsureAppx(ctx), w.Name)));
+                    return RunningPrograms.Closable(RunningPrograms.InFolders(all, RunningPrograms.FoldersOf(WingetProvider.FindProgram(ctx.Programs, w.Name, w.Version))));
                 }
-                else if (c.ProviderName == VendorProvider.ProviderId)
+                if (c.ProviderName == VendorProvider.ProviderId)
                 {
                     var plan = c.ProviderTag as VendorPlan;
-                    if (plan == null || !VendorProvider.ClosesProcesses(plan)) continue;
-                    if (all == null) all = RunningPrograms.Snapshot();
+                    if (plan == null) return none;
                     // 2.0.19: TLauncher también por la carpeta de su arranque (su Java no se llama «TLauncher»).
                     // 2.0.41: Tor Browser por su carpeta (su firefox.exe no es el Firefox del equipo).
-                    open = RunningPrograms.Closable(plan.Check != null && plan.Check.Install == VendorInstall.Starter4j ? VendorProvider.StarterRunning(all, plan)
-                                                  : plan.Check != null && plan.Check.Install == VendorInstall.TorBrowser ? VendorProvider.TorRunning(all, plan)
-                                                  : RunningPrograms.ByName(all, plan.Processes));
+                    if (plan.Check != null && plan.Check.Install == VendorInstall.Starter4j) return RunningPrograms.Closable(VendorProvider.StarterRunning(all, plan));
+                    if (plan.Check != null && plan.Check.Install == VendorInstall.TorBrowser) return RunningPrograms.Closable(VendorProvider.TorRunning(all, plan));
+                    var open = RunningPrograms.ByName(all, plan.Processes ?? new string[0]);
+                    foreach (var p in RunningPrograms.InFolders(all, RunningPrograms.FoldersOf(plan.Program)))
+                        if (!open.Exists(delegate(RunningProcess x) { return x.Pid == p.Pid; })) open.Add(p);
+                    return RunningPrograms.Closable(open);
                 }
-                else if (c.ProviderName == SiteProvider.ProviderId && c.ProviderTag is SitePlan && ((SitePlan)c.ProviderTag).Program != null)
-                {
-                    // 2.0.18: también se intenta instalar (se busca su instalador al tocar «Actualizar»): si está abierto, que se pueda cerrar.
-                    string folder = RunningPrograms.FolderOf(((SitePlan)c.ProviderTag).Program);
-                    if (folder.Length == 0) continue;
-                    if (all == null) all = RunningPrograms.Snapshot();
-                    open = RunningPrograms.Closable(RunningPrograms.In(all, folder));
-                }
-                if (open != null && open.Count > 0) result.Add(new KeyValuePair<UpdateCandidate, List<RunningProcess>>(c, open));
+                if (c.ProviderName == SiteProvider.ProviderId && c.ProviderTag is SitePlan && ((SitePlan)c.ProviderTag).Program != null)
+                    return RunningPrograms.Closable(RunningPrograms.InFolders(all, RunningPrograms.FoldersOf(((SitePlan)c.ProviderTag).Program)));
+                if (c.ProviderName == BrowserProvider.ProviderId)
+                    return RunningPrograms.Closable(RunningPrograms.In(all, BrowserProvider.InstallFolder(c)));
             }
-            return result;
+            catch (Exception ex) { Log.Warn("Programas abiertos de " + c.Name + ": " + ex.Message); }
+            return none;
         }
 
         /// <summary>

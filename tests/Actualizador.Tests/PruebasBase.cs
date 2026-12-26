@@ -539,6 +539,8 @@ namespace Actualizador.Tests
             Run("versión 2.0.69", TestVersion2069);
             Run("2.0.70: la carpeta de lo instalado por Windows Installer (Double Commander)", TestCarpetaDeLoInstaladoPorMsi2070);
             Run("versión 2.0.70", TestVersion2070);
+            Run("2.0.71: la opción de cerrar lo abierto aparece siempre y ve todos los programas y apps", TestCerrarSiempre2071);
+            Run("versión 2.0.71", TestVersion2071);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

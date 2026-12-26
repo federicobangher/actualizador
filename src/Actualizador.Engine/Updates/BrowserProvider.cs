@@ -24,6 +24,15 @@ namespace Actualizador.Updates
         public const string ProviderId = "navegadores";
 
         public bool Interactive;
+        /// <summary>2.0.71: cerrar el navegador abierto justo antes de actualizarlo (si el usuario lo aceptó).</summary>
+        public bool CloseRunning;
+
+        /// <summary>2.0.71: la carpeta del navegador de la fila (para ver si está abierto); "" si no se sabe.</summary>
+        public static string InstallFolder(UpdateCandidate c)
+        {
+            var plan = c == null ? null : c.ProviderTag as Plan;
+            return plan == null || plan.Browser == null ? "" : (plan.Browser.InstallDir ?? "").Trim().TrimEnd('\\');
+        }
 
         public string Name { get { return ProviderId; } }
 
@@ -269,6 +278,12 @@ namespace Actualizador.Updates
                 changed(c);
                 try
                 {
+                    // 2.0.71: el navegador abierto se cierra antes (como con la ✕: pestañas que preguntan, no se fuerzan), si se pidió.
+                    if (CloseRunning && plan.Method != "acerca")
+                    {
+                        string left = RunningPrograms.CloseForInstall(ctx, c, RunningPrograms.In(RunningPrograms.Snapshot(), InstallFolder(c)), changed);
+                        if (left != null) ctx.Report(c.Name + ": sigue abierto (" + left + "); se instala igual y se aplica al reabrirlo…");
+                    }
                     switch (plan.Method)
                     {
                         case "msi": InstallMsi(ctx, c, plan); break;

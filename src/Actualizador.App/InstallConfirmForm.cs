@@ -91,9 +91,17 @@ namespace Actualizador.App
                 for (int i = 0; i < running.Count && i < 6; i++)
                     names.Append(i == 0 ? "" : ", ").Append(Fmt.Truncate(running[i].Key.Name, 40)).Append(" (").Append(RunningPrograms.Names(running[i].Value)).Append(")");
                 if (running.Count > 6) names.Append(" y ").Append(running.Count - 6).Append(" más");
-                chkClose.Text = "Cerrar los programas abiertos justo antes de actualizarlos: " + names;
+                chkClose.Text = "Cerrar los programas y apps abiertos justo antes de actualizarlos: " + names;
                 chkClose.Checked = true;
                 Section(layout, chkClose, w, "Si siguen abiertos, su instalador puede fallar (error 1603). A los que tienen ventana se les pide cerrarse como con la ✕: si preguntan si guardar, no se los fuerza.");
+            }
+            else if (selected != null && selected.Exists(UpdateManager.CanBeOpen))
+            {
+                // 2.0.71: siempre que haya programas o apps (pedido del usuario, 26/12/2026: «tiene que aparecer siempre y no suele
+                // aparecer»). Ahora no hay ninguno abierto, pero se puede abrir alguno mientras se actualiza lo demás.
+                chkClose.Text = "Cerrar los programas y apps que estén abiertos justo antes de actualizarlos (ahora no hay ninguno abierto)";
+                chkClose.Checked = true;
+                Section(layout, chkClose, w, "Se revisa otra vez antes de instalar cada uno. A los que tienen ventana se les pide cerrarse como con la ✕: si preguntan si guardar, no se los fuerza.");
             }
             else chkClose.Visible = false;
 

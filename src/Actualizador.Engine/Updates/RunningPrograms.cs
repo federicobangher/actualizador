@@ -86,6 +86,101 @@ namespace Actualizador.Updates
             return Array.IndexOf(SystemTop, top) < 0;
         }
 
+        /// <summary>Sólo para las pruebas: en vez de preguntarle a Windows Installer dónde dejó los ejecutables de un producto MSI.</summary>
+        internal static Func<string, List<string>> MsiFoldersForTests;
+
+        /// <summary>
+        /// 2.0.71: TODAS las carpetas específicas del programa: InstallLocation, la del ejecutable del ícono, la del desinstalador y,
+        /// si lo instaló Windows Installer, donde dejó sus ejecutables. Pedido del usuario (26/12/2026): «la opción de cerrar programa o
+        /// app para actualizar tiene que aparecer siempre y no suele aparecer»: con una sola carpeta (la primera que hubiera), un MSI sin
+        /// InstallLocation (Double Commander) no tenía ninguna y nunca se veía abierto.
+        /// </summary>
+        public static List<string> FoldersOf(InstalledProgram p)
+        {
+            var result = new List<string>();
+            if (p == null) return result;
+            var all = new List<string>();
+            all.Add(WingetDirect.AppFolder(p));
+            all.AddRange(VendorProvider.InstalledFolders(p, MsiFoldersForTests ?? Native.MsiInstalledFolders));
+            foreach (string d in all)
+            {
+                string f = (d ?? "").Trim().Trim('"').TrimEnd('\\');
+                if (IsSpecificFolder(f) && !result.Exists(delegate(string x) { return x.Equals(f, StringComparison.OrdinalIgnoreCase); })) result.Add(f);
+            }
+            return result;
+        }
+
+        /// <summary>Los procesos que corren desde alguna de las carpetas (sin repetir).</summary>
+        public static List<RunningProcess> InFolders(List<RunningProcess> all, List<string> folders)
+        {
+            var result = new List<RunningProcess>();
+            if (all == null || folders == null) return result;
+            foreach (string f in folders)
+                foreach (var p in In(all, f))
+                    if (!result.Exists(delegate(RunningProcess x) { return x.Pid == p.Pid; })) result.Add(p);
+            return result;
+        }
+
+        /// <summary>
+        /// 2.0.71: ¿es la carpeta de UN paquete de la Store («C:\Program Files\WindowsApps\Microsoft.WindowsCalculator_11.2405…_x64__8wekyb3d8bbwe»)?
+        /// WindowsApps sola no (son todas las apps).
+        /// </summary>
+        public static bool IsStorePackageFolder(string folder)
+        {
+            if (string.IsNullOrEmpty(folder)) return false;
+            string f = folder.Trim().Trim('"').TrimEnd('\\');
+            if (f.Length < 4 || f[1] != ':' || f[2] != '\\' || f.IndexOf(@"\..", StringComparison.Ordinal) >= 0) return false;
+            string[] seg = f.Substring(3).Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i + 1 < seg.Length; i++)
+                if (seg[i].Equals("WindowsApps", StringComparison.OrdinalIgnoreCase)) return seg[i + 1].IndexOf('_') > 0;
+            return false;
+        }
+
+        /// <summary>Las carpetas de los paquetes de la Store con ese nombre (el que muestra winget), sin los marcos de trabajo.</summary>
+        public static List<string> StoreAppFolders(IList<AppxInfo> appx, string name)
+        {
+            var result = new List<string>();
+            if (appx == null || string.IsNullOrEmpty(name)) return result;
+            foreach (var a in appx)
+            {
+                if (a == null || a.IsFramework) continue;
+                if (!name.Equals((a.DisplayName ?? "").Trim(), StringComparison.OrdinalIgnoreCase) && !name.Equals((a.Name ?? "").Trim(), StringComparison.OrdinalIgnoreCase)) continue;
+                string f = (a.InstallLocation ?? "").Trim().TrimEnd('\\');
+                if (IsStorePackageFolder(f) && !result.Exists(delegate(string x) { return x.Equals(f, StringComparison.OrdinalIgnoreCase); })) result.Add(f);
+            }
+            return result;
+        }
+
+        /// <summary>Los procesos de una app de la Store (los que corren desde la carpeta de su paquete).</summary>
+        public static List<RunningProcess> InPackages(List<RunningProcess> all, List<string> packageFolders)
+        {
+            var result = new List<RunningProcess>();
+            if (all == null || packageFolders == null) return result;
+            foreach (string f in packageFolders)
+            {
+                if (!IsStorePackageFolder(f)) continue;
+                foreach (var p in all)
+                    if (p != null && ProgramRules.IsInFolder(p.Path, f) && !result.Exists(delegate(RunningProcess x) { return x.Pid == p.Pid; })) result.Add(p);
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// 2.0.71: cierra lo abierto justo antes de instalar (si se pidió). null si se puede seguir; si no, lo que quedó abierto.
+        /// </summary>
+        public static string CloseForInstall(UpdateContext ctx, UpdateCandidate c, List<RunningProcess> open, Action<UpdateCandidate> changed)
+        {
+            open = Closable(open);
+            if (open.Count == 0) return null;
+            string names = Names(open);
+            ctx.Report("Cerrando " + c.Name + " (" + names + ") para poder actualizarlo…");
+            c.Result = "Cerrando el programa abierto (" + names + ")…";
+            if (changed != null) changed(c);
+            var still = Close(open, 15000);
+            if (still.Count == 0) { Log.Info(c.Name + ": se cerró " + names); return null; }
+            return Names(still);
+        }
+
         /// <summary>Carpeta del programa (InstallLocation, la del ejecutable o la del desinstalador), sólo si es específica; si no, "".</summary>
         public static string FolderOf(InstalledProgram p)
         {

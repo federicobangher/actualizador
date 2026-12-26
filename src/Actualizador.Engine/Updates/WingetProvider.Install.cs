@@ -158,7 +158,8 @@ namespace Actualizador.Updates
             if (prog != null) { try { string ignored; filesBefore = FilesVersion(prog, before, out ignored); } catch { filesBefore = ""; } }
 
             // Abierto en segundo plano (Epic Games Launcher): su MSI termina con 1603.
-            string openNames = store ? null : HandleRunning(ctx, c, prog, changed);
+            // 2.0.71: también las apps de la Store y con todas las carpetas del programa (antes sólo la primera registrada).
+            string openNames = HandleRunning(ctx, c, prog, changed);
 
             // La arquitectura instalada: winget elige la del equipo, y sobre un TeamViewer de 32 bits
             // el instalador de 64 aborta con el código 2. Se le pide la misma que está instalada.
@@ -501,9 +502,7 @@ namespace Actualizador.Updates
         {
             try
             {
-                string folder = RunningPrograms.FolderOf(prog);
-                if (folder.Length == 0) return null;
-                var open = RunningPrograms.Closable(RunningPrograms.In(RunningPrograms.Snapshot(), folder));
+                var open = UpdateManager.RunningFor(ctx, c, RunningPrograms.Snapshot());
                 if (open.Count == 0) return null;
                 string names = RunningPrograms.Names(open);
                 if (!CloseRunning)
