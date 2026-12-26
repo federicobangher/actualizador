@@ -130,7 +130,8 @@ namespace Actualizador.Updates
             }
             // 2.0.73: las Python de otras cuentas y los entornos de PyCharm (no se ejecutan: se leen sus archivos). Ver PythonElsewhere.
             int others = 0;
-            try { others = PythonElsewhere.Scan(ctx, output, notes, installs.ConvertAll(delegate(PythonInstall p) { return p.Dir; })); }
+            // (Las pruebas que simulan las Python registradas no miran los perfiles reales del equipo, salvo que también los simulen.)
+            try { if (InstallsForTests == null || PythonElsewhere.ProfilesForTests != null) others = PythonElsewhere.Scan(ctx, output, notes, installs.ConvertAll(delegate(PythonInstall p) { return p.Dir; })); }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex) { Log.Warn("Paquetes de Python de otras cuentas: " + ex.Message); }
             if (installs.Count == 0)
