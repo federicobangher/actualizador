@@ -1,5 +1,27 @@
 # Cambios
 
+## 2.0.78
+
+Pedido del usuario (27/12/2026, con un video): «cada vez que abro el programa busca actualizaciones; eso sólo tiene que hacerlo 1 vez
+por día cuando se inicia, si no vuelve lenta la computadora; tiene que buscar una vez al día y sí ir avisando si hay actualizaciones;
+las que tiene que actualizar de forma automática son las de Windows, Office y todos los navegadores web». Y: «Ghostscript 9.53.3
+también no actualiza».
+
+- **Una búsqueda por día.** La actualización automática (al iniciar Windows) anota cuándo terminó su búsqueda y qué quedó por
+  actualizar. En los inicios de Windows siguientes del mismo día ya no vuelve a buscar ni a instalar: sólo sigue avisando, cada tantos
+  minutos, lo que quedó (y deja de avisar cuando se actualiza). Al otro día busca de nuevo. Lo que instala sola sigue siendo Windows,
+  Office (todas las versiones) y los navegadores web.
+- **Abrir la ventana no busca.** Tocar el ícono de Actualizador junto al reloj, su aviso o «Abrir Actualizador» abría la ventana y
+  arrancaba una búsqueda completa cada vez (lo del video). Ahora se abre sin buscar y muestra lo de hoy: «Hoy a las 13:10 se buscaron
+  actualizaciones: quedan 2 por actualizar», con sus nombres. Se busca de nuevo sólo con «Buscar actualizaciones». Lo mismo al abrirla
+  desde el aviso de la revisión programada.
+- **La revisión programada tampoco repite la búsqueda del día**: si la actualización automática ya buscó hoy, no busca. Anota lo suyo
+  para que la ventana lo muestre.
+- **Ghostscript**: «No figura en winget ni está en el catálogo». Ahora está en el catálogo de fabricantes y se compara con su página
+  oficial (ghostscript.com, hoy la 10.08.1): aparece para actualizar y, al marcarla, abre su página de descargas. No se baja solo: la
+  versión gratuita Artifex la publica sólo en su cuenta de GitHub, y Actualizador no baja nada de GitHub. Cada versión se instala en su
+  carpeta, al lado de la anterior: la fila lo explica.
+
 ## 2.0.77
 
 Diagnóstico del usuario (26/12/2026 19:35, con la 2.0.76): **Epic Games Launcher 0.139.0** «falló 3 veces» al actualizarse a la 1.3.210.0.

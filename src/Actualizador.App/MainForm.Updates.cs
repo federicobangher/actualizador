@@ -14,6 +14,21 @@ namespace Actualizador.App
         // ================================================================== Lista
         bool Scanned { get { return report != null && report.UpdatesScannedLocal.HasValue; } }
 
+        AutoUpdate.DayResult todayCache;
+        DateTime todayCacheRead = DateTime.MinValue;
+
+        /// <summary>2.0.78: el resultado de hoy de la búsqueda automática o programada (se relee cada minuto como mucho).</summary>
+        AutoUpdate.DayResult TodaySummary()
+        {
+            if (demo) return null;
+            if (DateTime.UtcNow - todayCacheRead > TimeSpan.FromMinutes(1))
+            {
+                todayCache = AutoUpdate.NewestToday(DateTime.Now);
+                todayCacheRead = DateTime.UtcNow;
+            }
+            return todayCache;
+        }
+
         void ShowUpdates()
         {
             if (gridUpdates == null) return;
@@ -365,6 +380,13 @@ namespace Actualizador.App
                 title = "Buscando actualizaciones…";
                 sub = "Se compara cada programa, controlador y app con winget, los fabricantes, Windows Update y Microsoft Store. Tarda unos minutos.";
             }
+            else if (!Scanned && TodaySummary() != null)
+            {
+                // 2.0.78: lo que encontró hoy la búsqueda automática (o la revisión programada): abrir la ventana no vuelve a buscar.
+                var day = TodaySummary();
+                AutoUpdate.WindowSummary(day, out title, out sub);
+                color = day.Pending.Count > 0 ? Theme.Warn : Theme.GoodText;
+            }
             else if (!Scanned)
             {
                 title = "Todavía no se buscaron actualizaciones";
@@ -403,9 +425,14 @@ namespace Actualizador.App
             // --- Estado vacío (antes de buscar y mientras busca)
             if (emptyState.Visible)
             {
-                lblEmptyTitle.Text = scanning ? "Buscando actualizaciones…" : "Tocá «Buscar actualizaciones» para empezar";
+                var dayEmpty = scanning ? null : TodaySummary();
+                lblEmptyTitle.Text = scanning ? "Buscando actualizaciones…" :
+                                     dayEmpty != null && dayEmpty.Pending.Count > 0 ? "Tocá «Buscar actualizaciones» para ver y actualizar lo que quedó" :
+                                     "Tocá «Buscar actualizaciones» para empezar";
                 lblEmptyTitle.ForeColor = Theme.Text;
-                if (!scanning) lblEmptySub.Text = "Actualizador no busca nada hasta que se lo pedís, y no instala nada que no marques.";
+                if (!scanning) lblEmptySub.Text = dayEmpty != null
+                    ? "Se busca solo una vez por día, al iniciar Windows; abrir la ventana no busca. No se instala nada que no marques."
+                    : "Actualizador no busca nada hasta que se lo pedís, y no instala nada que no marques.";
                 LayoutEmpty();
             }
 

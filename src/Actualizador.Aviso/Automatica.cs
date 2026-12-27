@@ -28,12 +28,35 @@ namespace Actualizador.Aviso
                 var settings = AutoUpdateSettings.From(ReadOption);
                 Log.Info("Actualización automática " + AppInfo.Version + " (" + (OsInfo.IsAdministrator() ? "como administrador" : "sin elevar") + "): " +
                          settings.Describe() + (settings.ReminderMinutes > 0 ? "; recordar cada " + settings.ReminderMinutes + " minutos" : "; sin recordatorios") + ".");
-                using (var run = new AutomaticRun(settings))
+                // 2.0.78 (pedido del usuario, 27/12/2026): una búsqueda por día. Si hoy ya terminó una, no se busca de nuevo (volvía lenta la
+                // computadora en cada inicio de Windows): se sigue recordando lo que quedó, si queda algo.
+                var today = AutoUpdate.TodayResult(AutoUpdate.ViaAutomatic, DateTime.Now);
+                if (today != null)
+                {
+                    var still = StillPendingNow(today.Pending, today.SearchedUtc);
+                    Log.Info("Actualización automática: hoy ya se buscó a las " + today.SearchedLocal.ToString("HH:mm") + "; no se busca de nuevo (una vez por día). " +
+                             (still.Count == 0 ? "No queda nada por actualizar." : "Quedan " + still.Count + " por actualizar."));
+                    if (still.Count != today.Pending.Count) AutoUpdate.UpdatePending(AutoUpdate.ViaAutomatic, still);
+                    if (still.Count == 0 || settings.ReminderMinutes <= 0) return 0;
+                    today.Pending = still;
+                }
+                using (var run = new AutomaticRun(settings, today))
                 {
                     Application.Run(run);
                     return run.ExitCode;
                 }
             }
+        }
+
+        /// <summary>2.0.78: lo que sigue pendiente ahora (sin buscar): el registro de Windows y el historial.</summary>
+        static List<PendingItem> StillPendingNow(List<PendingItem> items, DateTime sinceUtc)
+        {
+            try
+            {
+                string arch = OsInfo.Detect().NativeArchitecture;
+                return AutoUpdate.StillPending(items, InventoryLoader.ReadProgramsNow(arch), UpdateHistory.Load(), sinceUtc);
+            }
+            catch (Exception ex) { Log.Warn("Actualización automática (lo pendiente): " + ex.Message); return items; }
         }
 
         /// <summary>Las opciones de búsqueda de la ventana (las mismas que la revisión programada).</summary>
@@ -77,19 +100,22 @@ namespace Actualizador.Aviso
             readonly ContextMenuStrip menu = new ContextMenuStrip();
             readonly System.Windows.Forms.Timer reminder = new System.Windows.Forms.Timer();
             readonly Control ui = new Control();
-            readonly DateTime startedUtc = DateTime.UtcNow;
+            DateTime startedUtc = DateTime.UtcNow;
             List<PendingItem> pending = new List<PendingItem>();
+            readonly AutoUpdate.DayResult today;
             string nativeArch = "x64";
             volatile bool working = true;
             public int ExitCode;
 
-            public AutomaticRun(AutoUpdateSettings settings)
+            public AutomaticRun(AutoUpdateSettings settings, AutoUpdate.DayResult today)
             {
                 this.settings = settings;
+                this.today = today;
                 ui.CreateControl();     // para volver al hilo de la interfaz desde la búsqueda
                 try { icon.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { icon.Icon = SystemIcons.Information; }
                 icon.Text = "Actualizador: buscando actualizaciones…";
-                menu.Items.Add("Abrir Actualizador", null, delegate { OpenActualizador("--actualizaciones"); });
+                // 2.0.78: la ventana se abre sin buscar (muestra lo de hoy); se busca de nuevo sólo con «Buscar actualizaciones».
+                menu.Items.Add("Abrir Actualizador", null, delegate { OpenActualizador(""); });
                 menu.Items.Add("No recordar más hasta el próximo inicio", null, delegate { if (!working) Finish("no recordar más hasta el próximo inicio"); });
                 menu.Items.Add("Desactivar la actualización automática", null, delegate
                 {
@@ -101,11 +127,24 @@ namespace Actualizador.Aviso
                 });
                 icon.ContextMenuStrip = menu;
                 // 2.0.67: se puede abrir siempre (también tocando el aviso de que está buscando); con la ventana abierta, lo automático espera.
-                EventHandler open = delegate { OpenActualizador("--actualizaciones"); };
+                EventHandler open = delegate { OpenActualizador(""); };
                 icon.BalloonTipClicked += open;
                 icon.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) open(s, e); };
                 icon.Visible = true;
                 reminder.Tick += delegate { Remind(); };
+                if (today != null)
+                {
+                    // 2.0.78: hoy ya se buscó: sólo se recuerda lo que quedó (sin buscar ni instalar).
+                    startedUtc = today.SearchedUtc;
+                    working = false;
+                    pending = today.Pending;
+                    string at = today.SearchedLocal.ToString("HH:mm");
+                    icon.Text = Fmt.Truncate(AutoUpdate.ReminderTitle(pending), 63);
+                    Show(AutoUpdate.ReminderTitle(pending), "Se buscó hoy a las " + at + " (se busca una vez por día). " + AutoUpdate.ReminderText(pending));
+                    reminder.Interval = settings.ReminderMinutes * 60000;
+                    reminder.Start();
+                    return;
+                }
                 var t = new Thread(Work);
                 t.IsBackground = true;
                 t.Name = "automatica";
@@ -225,6 +264,13 @@ namespace Actualizador.Aviso
             {
                 working = false;
                 pending = left ?? new List<PendingItem>();
+                // 2.0.78: el resultado de hoy (los próximos inicios de Windows del día no vuelven a buscar; la ventana lo muestra).
+                if (error == null)
+                {
+                    int ok = 0;
+                    if (tried != null) foreach (var c in tried) if (c.Status == UpdateStatus.Instalada || c.Status == UpdateStatus.RequiereReinicio) ok++;
+                    AutoUpdate.SaveResult(AutoUpdate.ViaAutomatic, DateTime.UtcNow, ok, pending);
+                }
                 string title, text;
                 AutoUpdate.Summary(tried, pending, settings.Describe(), out title, out text);
                 if (error != null) { title = "Actualizador no pudo terminar la actualización automática"; text = error; ExitCode = 1; }
@@ -245,7 +291,9 @@ namespace Actualizador.Aviso
                     if (WindowOpen()) { Log.Info("Recordatorio: la ventana de Actualizador está abierta; no se avisa."); return; }
                     var programs = InventoryLoader.ReadProgramsNow(nativeArch);
                     var history = UpdateHistory.Load();
+                    int before = pending.Count;
                     pending = AutoUpdate.StillPending(pending, programs, history, startedUtc);
+                    if (pending.Count != before) AutoUpdate.UpdatePending(AutoUpdate.ViaAutomatic, pending);
                     if (pending.Count == 0) { Finish("ya no queda nada por actualizar"); return; }
                     icon.Text = Fmt.Truncate(AutoUpdate.ReminderTitle(pending), 63);
                     Show(AutoUpdate.ReminderTitle(pending), AutoUpdate.ReminderText(pending));

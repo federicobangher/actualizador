@@ -39,7 +39,8 @@ namespace Actualizador.Tests
             Check(auto.Contains("if (chosen.Count > 0 && !WindowOpen())"), "nunca instala con la ventana abierta");
             Check(!auto.Contains("if (something ||") && auto.Contains("// 2.0.67: siempre se avisa cómo quedó"), "al terminar avisa siempre (también todo al día)");
             Check(auto.Contains("if (x.SessionId == session) open = true;"), "sólo cuenta la ventana de esta sesión");
-            Check(auto.Contains("EventHandler open = delegate { OpenActualizador(\"--actualizaciones\"); };"), "tocar el aviso abre Actualizador también mientras busca");
+            // 2.0.78: la abre sin buscar (una búsqueda por día; la ventana muestra lo de hoy).
+            Check(auto.Contains("EventHandler open = delegate { OpenActualizador(\"\"); };"), "tocar el aviso abre Actualizador también mientras busca");
             Check(!auto.Contains("Restart") && !auto.Contains("shutdown") && auto.Contains("manager.CloseRunning = false;"), "sigue sin reiniciar ni cerrar programas");
         }
 

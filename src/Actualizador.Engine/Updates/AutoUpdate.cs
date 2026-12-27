@@ -149,6 +149,168 @@ namespace Actualizador.Updates
                    " (busca, instala lo suyo y recuerda lo demás)";
         }
 
+        // ------------------------------------------------------------------ 2.0.78: una búsqueda por día
+
+        // Pedido del usuario (27/12/2026, con un video): «cada vez que abro el programa busca actualizaciones; eso sólo tiene que hacerlo 1 vez
+        // por día cuando se inicia, si no vuelve lenta la computadora; tiene que buscar una vez al día y sí ir avisando si hay actualizaciones;
+        // las que tiene que actualizar de forma automática son las de Windows, Office y todos los navegadores web».
+        // La actualización automática anota el resultado de su búsqueda (cuándo terminó y qué quedó por actualizar). En los inicios de Windows
+        // siguientes del mismo día no vuelve a buscar: sigue recordando lo que quedó. La ventana, abierta desde el aviso, muestra ese resultado
+        // y no busca hasta que se toca «Buscar actualizaciones».
+
+        /// <summary>«automatica» (al iniciar Windows) o «programada» (la revisión programada): cada una anota el suyo.</summary>
+        public const string ViaAutomatic = "automatica", ViaScheduled = "programada";
+
+        static string ResultPath(string via) { return Path.Combine(AppInfo.DataDirectory, (via == ViaScheduled ? ViaScheduled : ViaAutomatic) + "-resultado.json"); }
+
+        /// <summary>Sólo para las pruebas: la carpeta donde se anotan los resultados.</summary>
+        internal static string ResultFolderForTests;
+
+        /// <summary>El resultado de la última búsqueda automática que terminó.</summary>
+        public sealed class DayResult
+        {
+            public DateTime SearchedUtc;
+            public int Installed;
+            public List<PendingItem> Pending = new List<PendingItem>();
+
+            public DateTime SearchedLocal { get { return SearchedUtc.ToLocalTime(); } }
+            public bool IsToday(DateTime nowLocal) { return SearchedLocal.Date == nowLocal.Date && SearchedLocal <= nowLocal.AddMinutes(5); }
+        }
+
+        public static string SerializeResult(DayResult r)
+        {
+            var d = new Dictionary<string, object>();
+            d["buscado"] = r.SearchedUtc.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
+            d["instaladas"] = r.Installed;
+            var list = new List<object>();
+            foreach (var p in r.Pending)
+            {
+                var o = new Dictionary<string, object>();
+                o["nombre"] = p.Name ?? "";
+                o["tipo"] = p.Kind.ToString();
+                o["instalada"] = p.Installed ?? "";
+                o["disponible"] = p.Available ?? "";
+                o["registro"] = p.InRegistry;
+                list.Add(o);
+            }
+            d["pendientes"] = list;
+            return Json.Serialize(d);
+        }
+
+        public static DayResult ParseResult(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return null;
+            try
+            {
+                var root = Json.Parse(text);
+                DateTime d;
+                string when = Json.Str(root, "buscado");
+                if (when == null || !DateTime.TryParse(when, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out d)) return null;
+                var r = new DayResult { SearchedUtc = d.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(d, DateTimeKind.Utc) : d.ToUniversalTime() };
+                int n;
+                if (int.TryParse(Json.Str(root, "instaladas") ?? "0", NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) r.Installed = Math.Max(0, n);
+                var list = Json.List(root, "pendientes");
+                if (list != null)
+                    foreach (var o in list)
+                    {
+                        string name = Json.Str(o, "nombre");
+                        if (string.IsNullOrEmpty(name) || name.Length > 300) continue;
+                        UpdateKind kind;
+                        if (!Enum.TryParse(Json.Str(o, "tipo") ?? "", out kind)) kind = UpdateKind.Programa;
+                        r.Pending.Add(new PendingItem
+                        {
+                            Name = name, Kind = kind, Installed = Json.Str(o, "instalada") ?? "", Available = Json.Str(o, "disponible") ?? "",
+                            InRegistry = Json.Str(o, "registro") != "false"
+                        });
+                        if (r.Pending.Count >= 500) break;
+                    }
+                return r;
+            }
+            catch (Exception ex) { Log.Quiet("Resultado de la actualización automática", ex); return null; }
+        }
+
+        static string FileOf(string via)
+        {
+            return ResultFolderForTests != null ? Path.Combine(ResultFolderForTests, Path.GetFileName(ResultPath(via))) : ResultPath(via);
+        }
+
+        /// <summary>Anota el resultado de una búsqueda que terminó (<paramref name="via"/>: <see cref="ViaAutomatic"/> o <see cref="ViaScheduled"/>).</summary>
+        public static void SaveResult(string via, DateTime searchedUtc, int installed, List<PendingItem> pending)
+        {
+            try
+            {
+                string file = FileOf(via);
+                Directory.CreateDirectory(Path.GetDirectoryName(file));
+                var r = new DayResult { SearchedUtc = searchedUtc, Installed = installed };
+                if (pending != null) r.Pending.AddRange(pending);
+                string tmp = file + ".tmp";
+                File.WriteAllText(tmp, SerializeResult(r));
+                if (File.Exists(file)) File.Replace(tmp, file, null); else File.Move(tmp, file);
+            }
+            catch (Exception ex) { Log.Quiet("Búsqueda " + via + " (anotar el resultado)", ex); }
+        }
+
+        /// <summary>Lo que sigue pendiente se vuelve a anotar (sin cambiar cuándo se buscó).</summary>
+        public static void UpdatePending(string via, List<PendingItem> pending)
+        {
+            var r = LoadResult(via);
+            if (r != null) SaveResult(via, r.SearchedUtc, r.Installed, pending);
+        }
+
+        public static DayResult LoadResult(string via)
+        {
+            try { string file = FileOf(via); return File.Exists(file) ? ParseResult(File.ReadAllText(file)) : null; }
+            catch (Exception ex) { Log.Quiet("Búsqueda " + via + " (leer el resultado)", ex); return null; }
+        }
+
+        /// <summary>El resultado de hoy de esa búsqueda, o null si hoy todavía no terminó ninguna.</summary>
+        public static DayResult TodayResult(string via, DateTime nowLocal)
+        {
+            var r = LoadResult(via);
+            return r != null && r.IsToday(nowLocal) ? r : null;
+        }
+
+        /// <summary>El más nuevo de hoy entre la actualización automática y la revisión programada (para la ventana).</summary>
+        public static DayResult NewestToday(DateTime nowLocal)
+        {
+            var a = TodayResult(ViaAutomatic, nowLocal);
+            var b = TodayResult(ViaScheduled, nowLocal);
+            if (a == null) return b;
+            if (b == null) return a;
+            return b.SearchedUtc > a.SearchedUtc ? b : a;
+        }
+
+        /// <summary>
+        /// 2.0.78: por qué la revisión programada no busca hoy: la actualización automática ya buscó hoy (una búsqueda por día). null si no.
+        /// </summary>
+        public static string ReviewSkipToday(DateTime nowLocal)
+        {
+            var r = TodayResult(ViaAutomatic, nowLocal);
+            return r == null ? null : "la actualización automática ya buscó hoy a las " + r.SearchedLocal.ToString("HH:mm", CultureInfo.InvariantCulture) + " (se busca una vez por día)";
+        }
+
+        /// <summary>El encabezado de la ventana antes de buscar, con el resultado de hoy (o null si no hay).</summary>
+        public static void WindowSummary(DayResult r, out string title, out string sub)
+        {
+            title = sub = null;
+            if (r == null) return;
+            string at = "Búsqueda de hoy a las " + r.SearchedLocal.ToString("HH:mm", CultureInfo.InvariantCulture) + ": ";
+            string solos = r.Installed <= 0 ? "" : r.Installed == 1 ? "se actualizó 1 sola" : "se actualizaron " + r.Installed + " solas";
+            if (r.Pending.Count == 0)
+            {
+                title = "Todo está al día ✓";
+                sub = at + "todo al día" + (solos.Length > 0 ? "; " + solos : "") + ". Actualizador vuelve a buscar solo mañana, al iniciar Windows. " +
+                      "Para buscar de nuevo ahora, tocá «Buscar actualizaciones».";
+                return;
+            }
+            title = r.Pending.Count == 1 ? "Queda 1 por actualizar" : "Quedan " + r.Pending.Count + " por actualizar";
+            var names = new List<string>();
+            foreach (var p in r.Pending) { if (names.Count == 6) break; names.Add(p.Name); }
+            sub = at + Fmt.JoinY(names) + (r.Pending.Count > names.Count ? " y " + (r.Pending.Count - names.Count) + " más" : "") + "." +
+                  (solos.Length > 0 ? " Además " + solos + "." : "") +
+                  " Para verlas y actualizarlas, tocá «Buscar actualizaciones» (no se busca sola al abrir la ventana: una vez por día, al iniciar Windows).";
+        }
+
         /// <summary>2.0.67: con la ventana abierta se espera a que se cierre (no se instala a la par); como mucho esto.</summary>
         public static readonly TimeSpan MaxWaitForWindow = TimeSpan.FromHours(10);
         const int TASK_CREATE_OR_UPDATE = 6, TASK_LOGON_INTERACTIVE_TOKEN = 3;

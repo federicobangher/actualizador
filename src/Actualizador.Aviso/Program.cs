@@ -61,7 +61,7 @@ namespace Actualizador.Aviso
                 if (!first) { Log.Info("Revisión programada: ya hay otra en curso."); return 0; }
                 Log.Info("Revisión programada " + AppInfo.Version + " (" + (OsInfo.IsAdministrator() ? "como administrador" : "sin elevar") + ").");
                 // 2.0.69: si la actualización automática ya buscó al iniciar la sesión, no se repite (eran dos íconos y dos avisos).
-                string skip = AutoUpdate.ReviewSkipReason(AutoUpdate.LastStartUtc(), DateTime.UtcNow);
+                string skip = AutoUpdate.ReviewSkipReason(AutoUpdate.LastStartUtc(), DateTime.UtcNow) ?? AutoUpdate.ReviewSkipToday(DateTime.Now);
                 if (skip != null) { Log.Info("Revisión programada: no se repite la búsqueda: " + skip + "."); return 0; }
                 // 2.0.60: con la fuente de siempre si no se configuró otra (como la ventana desde la 2.0.32). Antes, sin nada configurado, la
                 // revisión programada nunca avisaba que había una versión nueva de Actualizador.
@@ -78,6 +78,10 @@ namespace Actualizador.Aviso
                     manager.Via = "programada";
                     manager.Scan(ctx, report);
                     outcome = ReviewOutcome.From(report.Updates, DateTime.Now);
+                    // 2.0.78: el resultado de hoy, para que la ventana lo muestre al abrirla (sin buscar de nuevo).
+                    List<UpdateCandidate> all;
+                    lock (report.Updates) all = new List<UpdateCandidate>(report.Updates);
+                    AutoUpdate.SaveResult(AutoUpdate.ViaScheduled, DateTime.UtcNow, 0, AutoUpdate.Remaining(all));
                 }
                 catch (Exception ex)
                 {
@@ -153,7 +157,8 @@ namespace Actualizador.Aviso
                 {
                     if (opened) return;
                     opened = true;
-                    OpenActualizador(outcome != null ? "--actualizaciones" : "");
+                    // 2.0.78: sin buscar de nuevo: la ventana muestra lo que encontró esta revisión (se busca con «Buscar actualizaciones»).
+                    OpenActualizador("");
                     Application.ExitThread();
                 };
                 menu.Items.Add("Revisar en Actualizador", null, open);

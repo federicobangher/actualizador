@@ -552,6 +552,28 @@ namespace Actualizador.Updates
             samsungUsb.HowToUpdate = "Bajá el instalador de la página de Samsung para desarrolladores e instalalo (reemplaza al anterior).";
             list.Add(samsungUsb);
 
+            // Ghostscript (2.0.78, pedido del usuario, 26 y 27/12/2026, la computadora del cliente: «Urgente: actualizar GPL Ghostscript», que
+            // seguía en la 9.53.3 con «No figura en winget ni está en el catálogo»). Se compara con su página oficial (ghostscript.com, «The
+            // latest release is Ghostscript 10.08.1»). No se instala desde acá: la versión gratuita (AGPL) Artifex la publica sólo en su cuenta
+            // de GitHub, y Actualizador no baja nada de GitHub (pedido del usuario, 2.0.72). Se ofrece abrir su página de descargas. Cada
+            // versión se instala en su carpeta (C:\Program Files\gs\gs10.08.1), al lado de la anterior: la vieja se desinstala después.
+            var gs = new VendorCheck();
+            gs.Id = "ghostscript";
+            gs.Vendor = "Artifex Software (ghostscript.com)";
+            gs.Product = "Ghostscript";
+            gs.Name = new Regex(@"^GPL Ghostscript(?: \d{1,2}\.\d{1,2}(?:\.\d{1,2})?)?(?: \((?:64|32) ?bits?\))?$", RX);
+            gs.Url = "https://www.ghostscript.com/releases/index.html";
+            gs.InfoUrl = "https://www.ghostscript.com/releases/gsdnld.html";
+            gs.Domain = "ghostscript.com";
+            gs.Feed = VendorFeed.PageRegex;
+            gs.Version = new Regex(@"latest release is Ghostscript (?<v>\d{1,2}\.\d{1,2}\.\d{1,2})\b", RX);
+            gs.Install = VendorInstall.None;
+            gs.SideBySide = true;
+            gs.HowToUpdate = "En ghostscript.com › Downloads bajá «Ghostscript AGPL Release» para Windows (64 bits) e instalalo; cada versión queda en su carpeta, " +
+                             "así que después desinstalá la anterior desde Configuración › Aplicaciones. (Actualizador no lo baja solo: Artifex publica la versión " +
+                             "gratuita sólo en su cuenta de GitHub.)";
+            list.Add(gs);
+
             // Epic Games Launcher, la app nueva (2.0.77, diagnóstico del usuario del 26/12/2026 19:35: «en la página oficial está la aplicación
             // nueva»): Epic la rehízo desde cero («Epic Games Launcher Preview», desde el 14/10/2026), se instala por usuario en
             // %LOCALAPPDATA%\Epic Games\Launcher, numera 0.x (la 0.139.0 es del 18/12/2026) y se registra con el MISMO nombre y editor que el

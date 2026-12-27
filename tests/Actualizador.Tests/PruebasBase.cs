@@ -563,6 +563,9 @@ namespace Actualizador.Tests
             Run("versión 2.0.76", TestVersion2076);
             Run("2.0.77: Epic Games Launcher: la app nueva no se confunde con el launcher anterior", TestEpicNuevo2077);
             Run("versión 2.0.77", TestVersion2077);
+            Run("2.0.78: una búsqueda por día; la ventana abre sin buscar y muestra lo de hoy", TestUnaBusquedaPorDia2078);
+            Run("2.0.78: Ghostscript con su página oficial", TestGhostscript2078);
+            Run("versión 2.0.78", TestVersion2078);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;
