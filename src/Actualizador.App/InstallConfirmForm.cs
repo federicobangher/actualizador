@@ -51,7 +51,7 @@ namespace Actualizador.App
             ShowInTaskbar = false;
             ClientSize = new Size(S(620), S(650));
 
-            var layout = new FlowLayoutPanel();
+            var layout = new ScrollPanel();    // 2.0.79: se redibuja entero al desplazarse
             layout.Dock = DockStyle.Fill;
             layout.FlowDirection = FlowDirection.TopDown;
             layout.WrapContents = false;

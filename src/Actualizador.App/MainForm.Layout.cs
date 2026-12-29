@@ -345,7 +345,12 @@ namespace Actualizador.App
             lblEmptySub = new Label();
             lblEmptySub.AutoSize = true;
             Theme.SetRole(lblEmptySub, Theme.Role.Sub);
+            lblEmptyList = new Label();     // 2.0.79: lo que quedó de la búsqueda de hoy
+            lblEmptyList.AutoSize = true;
+            lblEmptyList.UseMnemonic = false;
+            lblEmptyList.Visible = false;
             emptyState.Controls.Add(lblEmptyTitle);
+            emptyState.Controls.Add(lblEmptyList);
             emptyState.Controls.Add(lblEmptySub);
             emptyState.Resize += delegate { LayoutEmpty(); };
 
@@ -451,10 +456,19 @@ namespace Actualizador.App
             int w = Math.Max(S(200), emptyState.ClientSize.Width - S(80));
             lblEmptyTitle.MaximumSize = new Size(w, 0);
             lblEmptySub.MaximumSize = new Size(w, 0);
-            int total = lblEmptyTitle.Height + S(8) + lblEmptySub.Height;
+            lblEmptyList.MaximumSize = new Size(w, 0);
+            bool list = lblEmptyList.Visible && lblEmptyList.Text.Length > 0;
+            int total = lblEmptyTitle.Height + S(8) + (list ? lblEmptyList.Height + S(12) : 0) + lblEmptySub.Height;
             int top = Math.Max(S(20), (emptyState.ClientSize.Height - total) / 2 - S(20));
             lblEmptyTitle.Location = new Point((emptyState.ClientSize.Width - lblEmptyTitle.Width) / 2, top);
-            lblEmptySub.Location = new Point((emptyState.ClientSize.Width - lblEmptySub.Width) / 2, lblEmptyTitle.Bottom + S(8));
+            int y = lblEmptyTitle.Bottom + S(8);
+            if (list)
+            {
+                // La lista, alineada a la izquierda y centrada como bloque.
+                lblEmptyList.Location = new Point(Math.Max(S(20), (emptyState.ClientSize.Width - lblEmptyList.Width) / 2), y);
+                y = lblEmptyList.Bottom + S(12);
+            }
+            lblEmptySub.Location = new Point((emptyState.ClientSize.Width - lblEmptySub.Width) / 2, y);
         }
 
         // ================================================================== Tema

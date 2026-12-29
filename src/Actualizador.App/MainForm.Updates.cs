@@ -16,17 +16,61 @@ namespace Actualizador.App
 
         AutoUpdate.DayResult todayCache;
         DateTime todayCacheRead = DateTime.MinValue;
+        bool todayReading;
 
-        /// <summary>2.0.78: el resultado de hoy de la búsqueda automática o programada (se relee cada minuto como mucho).</summary>
+        /// <summary>
+        /// 2.0.78: el resultado de hoy de la búsqueda automática o programada (se relee cada minuto como mucho). 2.0.79: sin lo que ya se
+        /// actualizó (historial) ni lo que ya tiene la versión nueva (registro de Windows), como el aviso. La primera vez se lee en el momento
+        /// (la ventana se está armando); después, en segundo plano, para no trabar la ventana.
+        /// </summary>
         AutoUpdate.DayResult TodaySummary()
         {
             if (demo) return null;
-            if (DateTime.UtcNow - todayCacheRead > TimeSpan.FromMinutes(1))
+            if (todayCacheRead == DateTime.MinValue)
             {
-                todayCache = AutoUpdate.NewestToday(DateTime.Now);
+                todayCache = ReadToday();
                 todayCacheRead = DateTime.UtcNow;
             }
+            else if (!todayReading && DateTime.UtcNow - todayCacheRead > TimeSpan.FromMinutes(1) && IsHandleCreated)
+            {
+                todayReading = true;
+                todayCacheRead = DateTime.UtcNow;
+                System.Threading.ThreadPool.QueueUserWorkItem(delegate
+                {
+                    var r = ReadToday();
+                    try
+                    {
+                        BeginInvoke((MethodInvoker)delegate
+                        {
+                            todayReading = false;
+                            bool changed = !SameDay(todayCache, r);
+                            todayCache = r;
+                            if (changed && !Scanned && !busy) ShowUpdates();
+                        });
+                    }
+                    catch (Exception ex) { todayReading = false; Log.Quiet("Resultado de hoy", ex); }   // la ventana se cerró
+                });
+            }
             return todayCache;
+        }
+
+        static AutoUpdate.DayResult ReadToday()
+        {
+            try
+            {
+                var r = AutoUpdate.NewestToday(DateTime.Now);
+                if (r == null || r.Pending.Count == 0) return r;
+                return AutoUpdate.StillPendingToday(r, Actualizador.Inventory.InventoryLoader.ReadProgramsNow(OsInfo.Detect().NativeArchitecture), UpdateHistory.Load());
+            }
+            catch (Exception ex) { Log.Quiet("Resultado de hoy", ex); return null; }
+        }
+
+        static bool SameDay(AutoUpdate.DayResult a, AutoUpdate.DayResult b)
+        {
+            if (a == null || b == null) return a == b;
+            if (a.SearchedUtc != b.SearchedUtc || a.Installed != b.Installed || a.Pending.Count != b.Pending.Count) return false;
+            for (int i = 0; i < a.Pending.Count; i++) if (a.Pending[i].Name != b.Pending[i].Name) return false;
+            return true;
         }
 
         void ShowUpdates()
@@ -426,11 +470,19 @@ namespace Actualizador.App
             if (emptyState.Visible)
             {
                 var dayEmpty = scanning ? null : TodaySummary();
+                bool left = dayEmpty != null && dayEmpty.Pending.Count > 0;
                 lblEmptyTitle.Text = scanning ? "Buscando actualizaciones…" :
-                                     dayEmpty != null && dayEmpty.Pending.Count > 0 ? "Tocá «Buscar actualizaciones» para ver y actualizar lo que quedó" :
+                                     left ? (dayEmpty.Pending.Count == 1 ? "Quedó 1 por actualizar" : "Quedaron " + dayEmpty.Pending.Count + " por actualizar") :
                                      "Tocá «Buscar actualizaciones» para empezar";
-                lblEmptyTitle.ForeColor = Theme.Text;
-                if (!scanning) lblEmptySub.Text = dayEmpty != null
+                lblEmptyTitle.ForeColor = left ? Theme.Warn : Theme.Text;
+                // 2.0.79: lo que quedó de la búsqueda de hoy, a la vista (antes el encabezado decía «Queda 1» y la lista estaba vacía).
+                lblEmptyList.Text = left ? AutoUpdate.PendingLines(dayEmpty.Pending, 14) : "";
+                lblEmptyList.ForeColor = Theme.Text;
+                lblEmptyList.Visible = left;
+                if (!scanning) lblEmptySub.Text = left
+                    ? "Para actualizarlas, tocá «Buscar actualizaciones»: se vuelve a comparar todo y quedan marcadas para «Actualizar». " +
+                      "Se busca sola una vez por día, al iniciar Windows; abrir la ventana no busca. No se instala nada que no marques."
+                    : dayEmpty != null
                     ? "Se busca solo una vez por día, al iniciar Windows; abrir la ventana no busca. No se instala nada que no marques."
                     : "Actualizador no busca nada hasta que se lo pedís, y no instala nada que no marques.";
                 LayoutEmpty();

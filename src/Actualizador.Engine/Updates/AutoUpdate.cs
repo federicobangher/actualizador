@@ -215,6 +215,7 @@ namespace Actualizador.Updates
                     {
                         string name = Json.Str(o, "nombre");
                         if (string.IsNullOrEmpty(name) || name.Length > 300) continue;
+                        if (IsStoreAllApps(null, name)) continue;   // 2.0.79: anotada por la 2.0.78; no es algo pendiente
                         UpdateKind kind;
                         if (!Enum.TryParse(Json.Str(o, "tipo") ?? "", out kind)) kind = UpdateKind.Programa;
                         r.Pending.Add(new PendingItem
@@ -308,7 +309,7 @@ namespace Actualizador.Updates
             foreach (var p in r.Pending) { if (names.Count == 6) break; names.Add(p.Name); }
             sub = at + Fmt.JoinY(names) + (r.Pending.Count > names.Count ? " y " + (r.Pending.Count - names.Count) + " más" : "") + "." +
                   (solos.Length > 0 ? " Además " + solos + "." : "") +
-                  " Para verlas y actualizarlas, tocá «Buscar actualizaciones» (no se busca sola al abrir la ventana: una vez por día, al iniciar Windows).";
+                  " La lista está abajo. Para actualizarlas, tocá «Buscar actualizaciones» (abrir la ventana no busca: se busca sola una vez por día, al iniciar Windows).";
         }
 
         /// <summary>2.0.67: con la ventana abierta se espera a que se cierre (no se instala a la par); como mucho esto.</summary>
@@ -412,8 +413,46 @@ namespace Actualizador.Updates
             var list = new List<PendingItem>();
             if (items == null) return list;
             foreach (var c in items)
-                if (c != null && UpdateGroups.Of(c) == UpdateGroup.ParaActualizar && UpdateGroups.IsPending(c)) list.Add(PendingItem.Of(c));
+                if (c != null && !IsStoreAllApps(c.Identifier, c.Name) && UpdateGroups.Of(c) == UpdateGroup.ParaActualizar && UpdateGroups.IsPending(c))
+                    list.Add(PendingItem.Of(c));
             return list;
+        }
+
+        /// <summary>
+        /// 2.0.79: «Todas las apps de Microsoft Store» no es algo por actualizar: es la fila que le pide a la Store que busque sola, y figura
+        /// siempre. Contada como pendiente, la ventana decía «Queda 1 por actualizar» sin nada que mostrar y el aviso recordaba cada media
+        /// hora algo que no existe.
+        /// </summary>
+        public static bool IsStoreAllApps(string identifier, string name)
+        {
+            if (identifier == StoreProvider.AllAppsId) return true;
+            return (name ?? "").Trim().StartsWith("Todas las apps de Microsoft Store", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// 2.0.79: lo de hoy sin lo que ya se actualizó (historial) ni lo que ya tiene la versión nueva (registro de Windows): lo que muestra
+        /// la ventana antes de buscar. null si hoy no se buscó.
+        /// </summary>
+        public static DayResult StillPendingToday(DayResult r, List<InstalledProgram> programs, List<HistoryEntry> history)
+        {
+            if (r == null) return null;
+            return new DayResult { SearchedUtc = r.SearchedUtc, Installed = r.Installed, Pending = StillPending(r.Pending, programs, history, r.SearchedUtc) };
+        }
+
+        /// <summary>2.0.79: lo que quedó, una línea por elemento («•  Nombre:  instalada → disponible»), para la ventana antes de buscar.</summary>
+        public static string PendingLines(List<PendingItem> pending, int max)
+        {
+            if (pending == null || pending.Count == 0) return "";
+            var lines = new List<string>();
+            foreach (var p in pending)
+            {
+                if (lines.Count >= Math.Max(1, max)) break;
+                string inst = (p.Installed ?? "").Trim(), avail = (p.Available ?? "").Trim();
+                string ver = inst.Length > 0 && avail.Length > 0 ? inst + " → " + avail : avail.Length > 0 ? "versión " + avail : "";
+                lines.Add("•  " + p.Name + (ver.Length > 0 ? ":  " + ver : ""));
+            }
+            if (pending.Count > lines.Count) lines.Add("… y " + (pending.Count - lines.Count) + " más");
+            return string.Join("\r\n", lines.ToArray());
         }
 
         // ------------------------------------------------------------------ Recordatorios

@@ -171,11 +171,12 @@ namespace Actualizador.App
                 cb.FlatStyle = FlatStyle.Flat;
                 cb.BackColor = Input;
                 cb.ForeColor = Text;
+                OwnerDrawCombo(cb);
                 DarkScroll(cb, "DarkMode_CFD");
                 return;
             }
             if (c is ListBox) { c.BackColor = Input; c.ForeColor = Text; DarkScroll(c); return; }
-            if (c is NumericUpDown) { c.BackColor = Input; c.ForeColor = Text; return; }
+            if (c is NumericUpDown) { c.BackColor = Input; c.ForeColor = Text; PaintSpinButtons((NumericUpDown)c); return; }
             if (c is LinkLabel)
             {
                 var l = (LinkLabel)c;
@@ -207,6 +208,98 @@ namespace Actualizador.App
             else if (c is SplitterPanel) c.BackColor = Back;
             else c.ResetBackColor();
             c.ForeColor = Text;
+            // 2.0.79: la barra de desplazamiento de un panel (Opciones) quedaba blanca en el tema oscuro.
+            var sc = c as ScrollableControl;
+            if (sc != null && sc.AutoScroll) DarkScroll(c);
+        }
+
+        // ------------------------------------------------------------------ Listas desplegables y campos numéricos
+
+        static readonly HashSet<Control> ownerDrawn = new HashSet<Control>();
+
+        /// <summary>
+        /// 2.0.79: la lista desplegable la dibuja Actualizador con los colores del tema. Windows pintaba la opción elegida con el azul del
+        /// sistema cuando la lista tenía el foco («Tema: Oscuro» en azul) y, deshabilitada, en gris oscuro sobre gris («Lunes» casi no se
+        /// leía en el tema oscuro). La fila bajo el mouse, en violeta (sin azul ni amarillo, pedido del usuario).
+        /// </summary>
+        static void OwnerDrawCombo(ComboBox cb)
+        {
+            if (cb.DrawMode == DrawMode.Normal) cb.DrawMode = DrawMode.OwnerDrawFixed;
+            if (!ownerDrawn.Add(cb)) return;
+            cb.Disposed += delegate { ownerDrawn.Remove(cb); };
+            cb.EnabledChanged += delegate { cb.Invalidate(); };
+            cb.DrawItem += DrawComboItem;
+        }
+
+        static void DrawComboItem(object sender, DrawItemEventArgs e)
+        {
+            var cb = (ComboBox)sender;
+            bool edit = (e.State & DrawItemState.ComboBoxEdit) != 0;
+            bool hot = !edit && (e.State & DrawItemState.Selected) != 0;
+            bool on = cb.Enabled;
+            Color back = !on ? Disabled : hot ? Selection : Input;
+            Color fore = !on ? DisabledText : hot ? SelectionText : Text;
+            using (var b = new SolidBrush(back)) e.Graphics.FillRectangle(b, e.Bounds);
+            if (e.Index >= 0 && e.Index < cb.Items.Count)
+            {
+                var r = e.Bounds;
+                r.X += 3; r.Width -= 3;
+                TextRenderer.DrawText(e.Graphics, cb.GetItemText(cb.Items[e.Index]), cb.Font, r, fore, back,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+            // Con el foco, una raya violeta abajo (se sigue viendo dónde está el teclado, sin el recuadro azul).
+            if (edit && on && cb.Focused)
+                using (var pen = new Pen(Accent, 2)) e.Graphics.DrawLine(pen, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+        }
+
+        /// <summary>
+        /// 2.0.79: las flechitas de un campo numérico (la hora de la revisión, los minutos del recordatorio) las pinta Windows en claro; en
+        /// el tema oscuro se dibujan encima con los colores del tema.
+        /// </summary>
+        static void PaintSpinButtons(NumericUpDown n)
+        {
+            Control buttons = null;
+            foreach (Control child in n.Controls) if (!(child is TextBox)) { buttons = child; break; }
+            if (buttons == null || !ownerDrawn.Add(buttons)) { if (buttons != null) buttons.Invalidate(); return; }
+            buttons.Disposed += delegate { ownerDrawn.Remove(buttons); };
+            n.EnabledChanged += delegate { buttons.Invalidate(); };
+            buttons.MouseMove += delegate { buttons.Invalidate(); };
+            buttons.MouseLeave += delegate { buttons.Invalidate(); };
+            buttons.MouseDown += delegate { buttons.Invalidate(); };
+            buttons.MouseUp += delegate { buttons.Invalidate(); };
+            buttons.Paint += delegate(object s, PaintEventArgs e)
+            {
+                if (!Dark) return;
+                var b = (Control)s;
+                var g = e.Graphics;
+                var r = b.ClientRectangle;
+                int half = r.Height / 2;
+                var up = new Rectangle(0, 0, r.Width, half);
+                var down = new Rectangle(0, half, r.Width, r.Height - half);
+                bool on = n.Enabled;
+                Point mouse = b.PointToClient(Control.MousePosition);
+                bool inside = on && r.Contains(mouse);
+                bool pressed = inside && (Control.MouseButtons & MouseButtons.Left) != 0;
+                SpinHalf(g, up, true, on, inside && mouse.Y < half, pressed && mouse.Y < half);
+                SpinHalf(g, down, false, on, inside && mouse.Y >= half, pressed && mouse.Y >= half);
+                using (var pen = new Pen(Border)) { g.DrawLine(pen, 0, half, r.Width, half); g.DrawLine(pen, 0, 0, 0, r.Height); }
+            };
+        }
+
+        static void SpinHalf(Graphics g, Rectangle r, bool up, bool on, bool hot, bool pressed)
+        {
+            Color back = !on ? Disabled : pressed ? Border : hot ? SurfaceAlt : Surface;
+            using (var b = new SolidBrush(back)) g.FillRectangle(b, r);
+            float scale = Math.Max(1f, g.DpiX / 96f);
+            float w = Math.Min(r.Width * 0.5f, 7f * scale), h = w / 2f;
+            float cx = r.Left + r.Width / 2f, cy = r.Top + r.Height / 2f;
+            var pts = up
+                ? new[] { new PointF(cx - w / 2, cy + h / 2), new PointF(cx + w / 2, cy + h / 2), new PointF(cx, cy - h / 2) }
+                : new[] { new PointF(cx - w / 2, cy - h / 2), new PointF(cx + w / 2, cy - h / 2), new PointF(cx, cy + h / 2) };
+            var old = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var b = new SolidBrush(on ? SubText : DisabledText)) g.FillPolygon(b, pts);
+            g.SmoothingMode = old;
         }
 
         // ------------------------------------------------------------------ Botones

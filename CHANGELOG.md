@@ -1,5 +1,26 @@
 # Cambios
 
+## 2.0.79
+
+Pedido del usuario (29/12/2026, con una captura): «queda así: dice que hay 1 pero no muestra nada». Y con un video de Opciones: «en
+algunas computadoras no corre bien todas las opciones y cuando está el tema oscuro no se suele leer bien».
+
+- **«Todas las apps de Microsoft Store» ya no cuenta como pendiente.** Esa fila está siempre: le pide a la Store que busque e instale
+  sola. La búsqueda automática la anotaba como «por actualizar», así que la ventana decía «Queda 1 por actualizar» sin nada que mostrar
+  y el aviso la recordaba cada media hora. Ya no se cuenta, y lo que anotó la 2.0.78 con esa fila se descarta al leerlo.
+- **Lo que quedó de la búsqueda de hoy se ve en la ventana.** Antes de buscar, el centro de la ventana muestra la lista (nombre, versión
+  instalada y la nueva) en vez de quedar vacío. No muestra lo que ya se actualizó después (historial) ni lo que ya tiene la versión
+  nueva (registro de Windows), igual que el aviso; se relee cada minuto en segundo plano. Para actualizarlo se toca «Buscar
+  actualizaciones», como siempre: abrir la ventana sigue sin buscar.
+- **Opciones se desplaza sin romperse.** Al correr la barra, en algunos equipos quedaban pedazos de otros controles encima (Windows mueve
+  lo dibujado y cada control repinta su parte cuando puede). Ahora, después de cada paso, se redibuja todo lo visible de una vez. Lo
+  mismo en la ventana de confirmación.
+- **La rueda del mouse no cambia opciones sin querer.** Al recorrer Opciones con la rueda, pasar por encima de «Tema», «Todos los días»,
+  el día o la hora los cambiaba. Ahora la rueda mueve la ventana; cambia el valor sólo con la lista abierta o escribiendo en el campo.
+- **Tema oscuro legible.** Las listas desplegables las dibuja Actualizador con los colores del tema: sin el azul de Windows en la opción
+  elegida («Tema: Oscuro») y legibles deshabilitadas («Lunes» casi no se veía); la opción bajo el mouse, en violeta. La barra de
+  desplazamiento de Opciones y las flechitas de los campos numéricos (hora, minutos) ya no quedan blancas en el tema oscuro.
+
 ## 2.0.78
 
 Pedido del usuario (27/12/2026, con un video): «cada vez que abro el programa busca actualizaciones; eso sólo tiene que hacerlo 1 vez

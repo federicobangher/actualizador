@@ -566,6 +566,10 @@ namespace Actualizador.Tests
             Run("2.0.78: una búsqueda por día; la ventana abre sin buscar y muestra lo de hoy", TestUnaBusquedaPorDia2078);
             Run("2.0.78: Ghostscript con su página oficial", TestGhostscript2078);
             Run("versión 2.0.78", TestVersion2078);
+            Run("2.0.79: «Todas las apps de Microsoft Store» no cuenta como pendiente", TestQuedaSinFilaDeLaStore2079);
+            Run("2.0.79: lo que quedó de la búsqueda de hoy se ve en la ventana", TestLoQueQuedoSeVe2079);
+            Run("2.0.79: Opciones se desplaza sin romperse y se lee en el tema oscuro", TestOpcionesSeDesplazanYSeLeen2079);
+            Run("versión 2.0.79", TestVersion2079);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

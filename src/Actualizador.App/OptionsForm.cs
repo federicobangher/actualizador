@@ -12,7 +12,7 @@ namespace Actualizador.App
     sealed class OptionsForm : Form
     {
         /// <summary>Campo numérico que muestra dos cifras (09:05, no 9:5).</summary>
-        sealed class TwoDigits : NumericUpDown
+        sealed class TwoDigits : WheelSafeNumber
         {
             protected override void UpdateEditText() { Text = ((int)Value).ToString("00"); }
         }
@@ -39,11 +39,11 @@ namespace Actualizador.App
             base.Dispose(disposing);
         }
         readonly CheckBox installWinget = new CheckBox();
-        readonly ComboBox theme = new ComboBox();
+        readonly ComboBox theme = new WheelSafeCombo();
         // Revisión programada
         readonly CheckBox schedule = new CheckBox();
-        readonly ComboBox frequency = new ComboBox();
-        readonly ComboBox weekday = new ComboBox();
+        readonly ComboBox frequency = new WheelSafeCombo();
+        readonly ComboBox weekday = new WheelSafeCombo();
         // Hora y minutos en dos campos numéricos (el selector de hora de Windows no toma los colores del tema oscuro).
         readonly NumericUpDown hour = new TwoDigits(), minute = new TwoDigits();
         readonly Label scheduleState = new Label();
@@ -53,7 +53,7 @@ namespace Actualizador.App
         readonly CheckBox autoStart = new CheckBox();
         readonly CheckBox autoWindows = new CheckBox(), autoBrowsers = new CheckBox(), autoOffice = new CheckBox();
         readonly CheckBox autoRemind = new CheckBox();
-        readonly NumericUpDown autoMinutes = new NumericUpDown();
+        readonly NumericUpDown autoMinutes = new WheelSafeNumber();
         readonly Label autoState = new Label();
         bool autoWas;
         // Ignorados
@@ -112,7 +112,7 @@ namespace Actualizador.App
         Control BuildUpdatesTab()
         {
             // De arriba hacia abajo, con desplazamiento si la ventana es chica. Cada grupo ocupa el ancho disponible.
-            var outer = new FlowLayoutPanel();
+            var outer = new ScrollPanel();     // 2.0.79: se redibuja entero al desplazarse
             outer.Dock = DockStyle.Fill;
             outer.FlowDirection = FlowDirection.TopDown;
             outer.WrapContents = false;

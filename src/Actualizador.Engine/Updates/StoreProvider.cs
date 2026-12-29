@@ -22,6 +22,8 @@ namespace Actualizador.Updates
     {
         public const string ProviderId = "store";
         public const string AllAppsId = "__store_todas__";
+        /// <summary>2.0.79: el nombre de esa fila (no es un programa: le pide a la Store que busque sola). No cuenta como pendiente.</summary>
+        public const string AllAppsName = "Todas las apps de Microsoft Store (la Store busca e instala)";
 
         /// <summary>
         /// La Store no expone una API de versiones disponibles, así que la única forma de saber si
@@ -131,7 +133,7 @@ namespace Actualizador.Updates
 
             var all = new UpdateCandidate();
             all.Kind = UpdateKind.Store;
-            all.Name = "Todas las apps de Microsoft Store (la Store busca e instala)";
+            all.Name = AllAppsName;
             all.Publisher = "Microsoft";
             all.InstalledVersion = Fmt.Plural(count, "app", "apps");
             all.Source = "Microsoft Store";

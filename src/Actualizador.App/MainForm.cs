@@ -46,7 +46,7 @@ namespace Actualizador.App
         SelfUpdate.Result newVersion;
         SplitContainer outerSplit;
         Panel topBar, header, tabsBar, gridHost, emptyState;
-        Label lblHeroTitle, lblHeroSub, lblEmptyTitle, lblEmptySub, lblUpdNotes;
+        Label lblHeroTitle, lblHeroSub, lblEmptyTitle, lblEmptySub, lblEmptyList, lblUpdNotes;
         LinkLabel lnkNotes, lnkDiag;
         TextBox txtFilter, txtLog, txtUpdDetail;
         ComboBox cmbKind;
