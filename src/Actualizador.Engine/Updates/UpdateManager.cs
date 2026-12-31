@@ -313,6 +313,9 @@ namespace Actualizador.Updates
                 catch (Exception ex) { Log.Error("Limpieza de la lista", ex); }
                 // todo lo «Disponible» se puede marcar. Lo que no tiene un instalador verificable (Visual C++ 2005, DAEMON Tools,
                 // un identificador de winget recortado…) abre su página de descarga; lo que necesita administrador sigue igual (se eleva).
+                // 2.0.80: lo que se actualiza solo y winget no puede actualizar (Claude) queda sin marcar, sin instalarse ni abrir una página.
+                int solas = SelfUpdatingApps.Apply(all);
+                if (solas > 0) Log.Info(solas + " apps que se actualizan solas: quedan en «Disponibles» sin marcar");
                 int manuales = MakeManualActionable(all);
                 if (manuales > 0) Log.Info(manuales + " actualizaciones sin instalador verificable: se marcan para abrir su página");
                 // Lo que el usuario pidió no ofrecer: queda en la lista como «Ignorada», sin marcar y sin instalarse.

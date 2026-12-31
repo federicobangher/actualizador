@@ -570,6 +570,10 @@ namespace Actualizador.Tests
             Run("2.0.79: lo que quedó de la búsqueda de hoy se ve en la ventana", TestLoQueQuedoSeVe2079);
             Run("2.0.79: Opciones se desplaza sin romperse y se lee en el tema oscuro", TestOpcionesSeDesplazanYSeLeen2079);
             Run("versión 2.0.79", TestVersion2079);
+            Run("2.0.80: Claude se actualiza sola (winget no la puede actualizar)", TestClaudeSeActualizaSola2080);
+            Run("2.0.80: lo que ya quedó actualizado en otra fila no es una falla", TestCopilotYaActualizado2080);
+            Run("2.0.80: los errores de Windows al aprovisionar, con su código", TestErroresDeWindowsConCodigo2080);
+            Run("versión 2.0.80", TestVersion2080);
             Console.WriteLine();
             Console.WriteLine("Resultado: " + passed + " correctas, " + failed + " fallidas.");
             return failed == 0 ? 0 : 1;

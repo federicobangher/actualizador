@@ -332,6 +332,19 @@ namespace Actualizador.Updates
                                 ": es una copia vieja que convive con la nueva y Windows quita cuando ninguna app la usa" : "");
                 return;
             }
+            // 2.0.80 (diagnóstico del usuario, 31/12/2026 00:32): «Copilot (para todos los usuarios)» 159.0.4402.55 → .78 se dio por fallida
+            // («winget no tiene una actualización aplicable», 0x8A15002B), pero era la misma instalación que se acababa de actualizar en la
+            // fila de tu usuario: winget como servicio ya veía la 159.0.4402.78 y en la búsqueda siguiente no figuraba. Si después de la
+            // respuesta de winget ya se ve la versión ofrecida (o una más nueva), no hay nada que hacer.
+            if (r.Started && !r.TimedOut && AllAtLeast(now, c.AvailableVersion))
+            {
+                Log.Info(c.Name + ": winget respondió " + Describe(code) + ", pero ya ve la " + Fmt.JoinY(now) + ": ya estaba actualizada");
+                c.Status = UpdateStatus.AlDia;
+                c.InstalledVersion = c.AvailableVersion;
+                c.Result = "Ya estaba en la " + c.AvailableVersion + " para todo el equipo: " + (w.SystemContext ? "winget como servicio" : "winget") +
+                           " ya la ve así (se actualizó junto con otra fila de la misma app, como la de tu usuario)";
+                return;
+            }
             // winget en su paquete no puede aprovisionar en Windows anteriores a 24H2 (0x8A150113), o no cambió nada: se aprovisiona
             // directamente con el paquete oficial del mismo manifiesto, verificado con su SHA-256 (Windows exige además la firma de Microsoft).
             string wingetWhy = r.Started ? (r.TimedOut ? "winget no terminó a tiempo" : "winget respondió: " + Describe(code)) : "winget no arrancó: " + (r.StartError ?? r.Describe());
@@ -475,8 +488,10 @@ namespace Actualizador.Updates
         /// </summary>
         public static string ProvisionScript(string package)
         {
+            // 2.0.80: con el código de Windows (antes sólo el texto, «No se ha encontrado el elemento.»).
             return "$newer=-2147009274;try{Add-AppxProvisionedPackage -Online -PackagePath " + WingetSetup.PsQuote(package) +
-                   " -SkipLicense -ErrorAction Stop|Out-Null;'PROV-OK'}catch{if($_.Exception.HResult -eq $newer){'PROV-OK'}else{'PROV-ERR: '+$_.Exception.Message}}";
+                   " -SkipLicense -ErrorAction Stop|Out-Null;'PROV-OK'}catch{if($_.Exception.HResult -eq $newer){'PROV-OK'}else{" +
+                   "'PROV-ERR: '+$_.Exception.Message.Trim()+' (0x'+('{0:X8}' -f $_.Exception.HResult)+')'}}";
         }
 
         /// <summary>Sólo para las pruebas: reemplaza los guiones de PowerShell del aprovisionamiento directo (guion → resultado).</summary>
@@ -589,7 +604,11 @@ namespace Actualizador.Updates
             sb.Append("if($r.ExtendedErrorCode -and $r.ExtendedErrorCode.HResult -ne 0){throw ($what+': '+$r.ErrorText+' (0x'+('{0:X8}' -f $r.ExtendedErrorCode.HResult)+')')}};");
             sb.Append("W ($pm.StagePackageAsync([Uri]((Resolve-Path -LiteralPath ").Append(WingetSetup.PsQuote(package)).Append(").ProviderPath),$null)) 'prepararlo';");
             sb.Append("W ($pm.ProvisionPackageForAllUsersAsync(").Append(WingetSetup.PsQuote(family)).Append(")) 'aprovisionarlo';");
-            sb.Append("'PROV-OK'}catch{'PROV-ERR: '+$_.Exception.Message}");
+            // 2.0.80 (diagnóstico del usuario, 31/12/2026 00:32): decía sólo «Excepción al llamar a "Wait" con los argumentos "1": "Se han
+            // producido uno o varios errores."», el envoltorio de la espera. Ahora, el error de Windows que hay adentro, con su código.
+            sb.Append("'PROV-OK'}catch{$e=$_.Exception.GetBaseException();$h='';");
+            sb.Append("if($e.HResult -ne 0 -and -not ($e -is [System.Management.Automation.RuntimeException])){$h=' (0x'+('{0:X8}' -f $e.HResult)+')'};");
+            sb.Append("'PROV-ERR: '+$e.Message.Trim()+$h}");
             return sb.ToString();
         }
 

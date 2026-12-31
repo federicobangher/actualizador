@@ -42,7 +42,7 @@ namespace Actualizador.Tests
 
                 string guion = WingetProvider.StageAndProvisionScript(@"C:\Windows\Temp\Actualizador-x\it's.appx", "Microsoft.UI.Xaml.2.8_8wekyb3d8bbwe");
                 Check(guion.Contains("StagePackageAsync([Uri]((Resolve-Path -LiteralPath 'C:\\Windows\\Temp\\Actualizador-x\\it''s.appx').ProviderPath),$null)") &&
-                      guion.Contains("ProvisionPackageForAllUsersAsync('Microsoft.UI.Xaml.2.8_8wekyb3d8bbwe')") && guion.EndsWith("'PROV-OK'}catch{'PROV-ERR: '+$_.Exception.Message}") &&
+                      guion.Contains("ProvisionPackageForAllUsersAsync('Microsoft.UI.Xaml.2.8_8wekyb3d8bbwe')") && guion.Contains("'PROV-OK'}catch{$e=$_.Exception.GetBaseException();") && guion.EndsWith("'PROV-ERR: '+$e.Message.Trim()+$h}") &&
                       guion.IndexOf('"') < 0, "el guion prepara y aprovisiona, con la ruta entre comillas simples: " + guion);
                 bool rechazo = false;
                 try { WingetProvider.StageAndProvisionScript("x.appx", "Microsoft.UI.Xaml.2.8;rm"); } catch (ArgumentException) { rechazo = true; }

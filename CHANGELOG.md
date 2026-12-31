@@ -1,5 +1,21 @@
 # Cambios
 
+## 2.0.80
+
+Diagnóstico del usuario (31/12/2026 00:32, Windows 11 26H2 con la 2.0.79): en la primera pasada, 21 correctas y 5 con error; en la
+segunda, Claude y Microsoft.UI.Xaml.2.8 (para todos los usuarios) volvieron a fallar.
+
+- **Claude se actualiza sola.** winget falló siempre con ella (0x80070002, «no se encuentra el archivo»): dos veces ese día y también el
+  6 y el 19/12, con otras versiones, mientras la app se iba actualizando sola. Anthropic documenta que Claude Desktop busca una versión
+  nueva cada cuatro horas, más o menos, y la instala sola. La fila sigue en «Disponibles» mientras esté vieja, pero ya no se marca, no
+  se intenta con winget (repetía el error en cada pasada), no abre ninguna página y el aviso no la recuerda.
+- **Lo que ya quedó actualizado en otra fila no es una falla.** «Copilot (para todos los usuarios)» se daba por fallida («winget no tiene
+  una actualización aplicable») porque era la misma instalación que se acababa de actualizar en la fila de tu usuario: winget como
+  servicio ya veía la versión nueva. Ahora, si después de la respuesta de winget ya se ve la versión ofrecida, queda «Al día».
+- **Los errores de Windows al aprovisionar, con su código.** Para Microsoft.UI.Xaml.2.8 (para todos los usuarios) la fila decía sólo
+  «Excepción al llamar a "Wait"… Se han producido uno o varios errores», que es el envoltorio de la espera. Ahora dice el error de Windows
+  que hay adentro y su código (también el de Add-AppxProvisionedPackage, «No se ha encontrado el elemento»), para saber qué lo frena.
+
 ## 2.0.79
 
 Pedido del usuario (29/12/2026, con una captura): «queda así: dice que hay 1 pero no muestra nada». Y con un video de Opciones: «en
